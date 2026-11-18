@@ -1,0 +1,94 @@
+name: trpg-chat
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${DATABASE_NAME:-trpg}
+      POSTGRES_USER: ${DATABASE_USER:-trpg}
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:-trpg-local}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-55432}:5432"
+    volumes:
+      - postgres16-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+  backend:
+    build: ./backend
+    environment:
+      DATABASE_URL: jdbc:postgresql://postgres:5432/${DATABASE_NAME:-trpg}
+      DATABASE_USER: ${DATABASE_USER:-trpg}
+      DATABASE_PASSWORD: ${DATABASE_PASSWORD:-trpg-local}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:${CHAT_PORT:-4173}}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      MAIL_FROM: ${MAIL_FROM:-no-reply@trpg.local}
+      SPRING_MAIL_HOST: ${SPRING_MAIL_HOST:-mailpit}
+      SPRING_MAIL_PORT: ${SPRING_MAIL_PORT:-1025}
+      SPRING_MAIL_USERNAME: ${SPRING_MAIL_USERNAME:-}
+      SPRING_MAIL_PASSWORD: ${SPRING_MAIL_PASSWORD:-}
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: ${SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH:-false}
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: ${SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE:-false}
+      MANAGEMENT_HEALTH_MAIL_ENABLED: "false"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail --silent http://127.0.0.1:8080/actuator/health > /dev/null"]
+      interval: 10s
+      timeout: 5s
+      start_period: 40s
+      retries: 6
+  chat:
+    build:
+      context: .
+      dockerfile: deploy/frontend.Dockerfile
+      args:
+        APP: chat
+        VITE_ADMIN_URL: ${VITE_ADMIN_URL:-http://localhost:${ADMIN_PORT:-4174}}
+    ports:
+      - "${CHAT_BIND_ADDRESS:-127.0.0.1}:${CHAT_PORT:-4173}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+        restart: true
+  admin:
+    build:
+      context: .
+      dockerfile: deploy/frontend.Dockerfile
+      args:
+        APP: admin
+        VITE_CHAT_URL: ${VITE_CHAT_URL:-http://localhost:${CHAT_PORT:-4173}}
+    ports:
+      - "127.0.0.1:${ADMIN_PORT:-4174}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+        restart: true
+  mailpit:
+    image: axllent/mailpit:v1
+    ports:
+      - "127.0.0.1:${MAILPIT_PORT:-8025}:8025"
+      - "127.0.0.1:${MAILPIT_SMTP_PORT:-1025}:1025"
+volumes:
+  postgres16-data:
+  redis-data:

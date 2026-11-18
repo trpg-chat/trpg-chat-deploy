@@ -1,0 +1,9 @@
+[submodule "apps/chat"]
+	path = apps/chat
+	url = https://github.com/guyuemochen/trpg-chat-web.git
+[submodule "apps/admin"]
+	path = apps/admin
+	url = https://github.com/guyuemochen/trpg-chat-admin.git
+[submodule "backend"]
+	path = backend
+	url = https://github.com/guyuemochen/trpg-chat-backend.git
