@@ -7,3 +7,6 @@
 [submodule "backend"]
 	path = backend
 	url = https://github.com/guyuemochen/trpg-chat-backend.git
+[submodule "apps/desktop"]
+	path = apps/desktop
+	url = https://github.com/guyuemochen/trpg-chat-desktop.git

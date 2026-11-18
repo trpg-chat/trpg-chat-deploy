@@ -4,7 +4,7 @@
 
 ## 本地运行
 
-需要 Docker 和 Docker Compose。从 GitHub 获取源码时，使用有权访问四个私有仓库的账号克隆部署仓及其子模块。
+需要 Docker 和 Docker Compose。从 GitHub 获取源码时，使用有权访问项目私有仓库的账号克隆部署仓及其子模块。
 
 ```sh
 git clone --recurse-submodules https://github.com/guyuemochen/trpg-chat-deploy.git
@@ -47,6 +47,10 @@ PUBLIC_URL=http://192.168.1.20:4173
 
 执行 `docker compose up -d`，然后用手机浏览器打开该地址。电脑端也可使用同一地址生成手机能打开的邀请链接。运营后台、PostgreSQL 和 Redis 绑定到本机回环地址。
 
+## 桌面端
+
+Tauri 桌面端位于 `apps/desktop`，连接当前部署的聊天网页并使用同一套账户与消息。[下载 macOS 预发行版](https://github.com/guyuemochen/trpg-chat-desktop/releases)或查看[桌面端源码与构建说明](https://github.com/guyuemochen/trpg-chat-desktop)。
+
 ## 开发
 
 开发需要 JDK 21、Maven 和 Node.js 22.12 或更新的 22.x 版本。先用 Docker 启动依赖，再在三个终端分别运行后端、聊天端和运营后台。
@@ -82,5 +86,5 @@ npm run dev
 - `apps/admin` 是独立的 React + TypeScript 运营后台。包含用户与服务器状态管理、举报及上下文、审核决定和操作日志。
 - `backend` 是 Java 21 + Spring Boot API。Flyway 管理 PostgreSQL 数据表，Redis 支持限流和在线状态，WebSocket 推送已提交的消息变化。
 - 后端区分平台管理员与服务器内的服主、管理员和普通成员。首版私密频道对本服服主和管理员开放。频道删除后从聊天端归档，以便运营后台处理关联举报。
-- 聊天端的 REST 和 WebSocket 客户端集中在 `apps/chat/src/api.ts`，为后续 Tauri 封装保留入口。桌面端需要另行配置应用来源与会话存储。
+- 聊天端的 REST 和 WebSocket 客户端集中在 `apps/chat/src/api.ts`。Tauri 桌面端使用聊天站点的同源接口，登录会话由 WebView 的 Cookie 管理。
 - Compose 默认将应用端口绑定到本机。部署到公网时启用 HTTPS、`COOKIE_SECURE=true` 和真实 SMTP，并设置对外的 `PUBLIC_URL`。转发层应向后端提供可信的外部协议与主机，用于校验浏览器请求来源。当前实时连接由单个后端实例管理，横向扩展需要跨实例事件分发。
