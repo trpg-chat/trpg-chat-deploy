@@ -90,7 +90,7 @@ npm run dev
 
 - `apps/chat` 是 React + TypeScript 聊天端。包括服务器、分类与频道、邀请、成员、资料、实时聊天和消息举报。
 - `apps/admin` 是独立的 React + TypeScript 运营后台。包含用户与服务器状态管理、举报及上下文、审核决定和操作日志。
-- `backend` 是 Java 21 + Spring Boot API。Flyway 管理 PostgreSQL 数据表，Redis 支持限流和在线状态，WebSocket 推送已提交的消息变化。
+- `backend` 提供两个 Spring Boot 运行模式。`api` 处理 HTTP API 和 PostgreSQL 写入，`realtime` 处理 WebSocket 连接。Redis Pub/Sub 将已提交的消息变化广播给所有实时副本。
 - 后端区分平台管理员与服务器内的服主、管理员和普通成员。首版私密频道对本服服主和管理员开放。频道删除后从聊天端归档，以便运营后台处理关联举报。
 - 聊天端的 REST 和 WebSocket 客户端集中在 `apps/chat/src/api.ts`。Tauri 桌面端使用聊天站点的同源接口，登录会话由 WebView 的 Cookie 管理。
-- Compose 默认将应用端口绑定到本机。通过 HTTPS 反向代理访问时，为对应前端设置 `CHAT_UPSTREAM_SCHEME=https` 或 `ADMIN_UPSTREAM_SCHEME=https`，并配置 `COOKIE_SECURE=true`、真实 SMTP 和对外的 `PUBLIC_URL`。当前实时连接由单个后端实例管理，横向扩展需要跨实例事件分发。
+- Compose 默认将应用端口绑定到本机。通过 HTTPS 反向代理访问时，为对应前端设置 `CHAT_UPSTREAM_SCHEME=https` 或 `ADMIN_UPSTREAM_SCHEME=https`，并配置 `COOKIE_SECURE=true`、真实 SMTP 和对外的 `PUBLIC_URL`。使用 `docker compose up --build -d --wait --scale realtime=2` 可在本地运行两个实时副本。直接启动 Spring Boot 时，默认同时提供 HTTP API 和 WebSocket，方便使用 Vite 联调。

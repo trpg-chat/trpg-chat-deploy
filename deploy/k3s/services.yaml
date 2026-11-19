@@ -30,3 +30,14 @@ spec:
   ports:
     - port: 8080
       targetPort: http
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: realtime
+spec:
+  selector:
+    app: realtime
+  ports:
+    - port: 8080
+      targetPort: http
