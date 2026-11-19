@@ -28,45 +28,14 @@ spec:
             - secretRef:
                 name: trpg-chat-config
           env:
-            - name: DATABASE_URL
-              value: 'jdbc:postgresql://postgresql-rw.postgresql-ha.svc.cluster.local:5432/app?currentSchema=trpg_chat&sslmode=verify-full&sslrootcert=/etc/trpg-postgres/ca.crt'
-            - name: DATABASE_USER
-              value: trpg_chat
-            - name: DATABASE_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: trpg-chat-storage
-                  key: DATABASE_PASSWORD
-            - name: SPRING_FLYWAY_DEFAULT_SCHEMA
-              value: trpg_chat
-            - name: SPRING_FLYWAY_CREATE_SCHEMAS
-              value: "false"
-            - name: SPRING_DATA_REDIS_DATABASE
-              value: "15"
-            - name: SPRING_DATA_REDIS_SENTINEL_MASTER
-              value: redis-ha
-            - name: SPRING_DATA_REDIS_SENTINEL_NODES
-              value: sentinel-main.redis-ha.svc.cluster.local:26379,sentinel-runner.redis-ha.svc.cluster.local:26379,sentinel-worker.redis-ha.svc.cluster.local:26379
-            - name: SPRING_DATA_REDIS_SENTINEL_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: trpg-chat-storage
-                  key: REDIS_SENTINEL_PASSWORD
-            - name: SPRING_DATA_REDIS_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: trpg-chat-storage
-                  key: REDIS_PASSWORD
+            - name: SPRING_PROFILES_ACTIVE
+              value: api
             - name: PUBLIC_URL
               value: https://trpg-chat.guyuemochen.tech
             - name: COOKIE_SECURE
               value: "true"
             - name: MANAGEMENT_HEALTH_MAIL_ENABLED
               value: "false"
-          volumeMounts:
-            - name: postgres-ca
-              mountPath: /etc/trpg-postgres
-              readOnly: true
           startupProbe:
             httpGet:
               path: /actuator/health
@@ -78,13 +47,52 @@ spec:
               path: /actuator/health
               port: http
             periodSeconds: 5
-      volumes:
-        - name: postgres-ca
-          secret:
-            secretName: trpg-chat-storage
-            items:
-              - key: ca.crt
-                path: ca.crt
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: realtime
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: realtime
+  template:
+    metadata:
+      labels:
+        app: realtime
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      imagePullSecrets:
+        - name: ghcr-pull
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: realtime
+      containers:
+        - name: backend
+          image: trpg-backend
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: SPRING_PROFILES_ACTIVE
+              value: realtime
+          startupProbe:
+            httpGet:
+              path: /actuator/health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: http
+            periodSeconds: 5
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -114,6 +122,8 @@ spec:
               value: https
             - name: TRPG_BACKEND_HOST
               value: backend.trpg-chat.svc.cluster.local
+            - name: TRPG_REALTIME_HOST
+              value: realtime.trpg-chat.svc.cluster.local
           readinessProbe:
             httpGet:
               path: /download/portal.css
@@ -147,6 +157,8 @@ spec:
               value: https
             - name: TRPG_BACKEND_HOST
               value: backend.trpg-chat.svc.cluster.local
+            - name: TRPG_REALTIME_HOST
+              value: realtime.trpg-chat.svc.cluster.local
           readinessProbe:
             httpGet:
               path: /

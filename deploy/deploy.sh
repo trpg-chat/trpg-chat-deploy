@@ -49,7 +49,7 @@ fi
 
 if ! remote "$work/deployment.yaml" 'kubectl --namespace=trpg-chat get secret trpg-chat-storage -o name &&
   kubectl --namespace=trpg-chat apply -f - &&
-  for service in backend chat admin; do
+  for service in backend realtime chat admin; do
     kubectl --namespace=trpg-chat rollout status "deployment/$service" --timeout=5m || exit
   done'; then
   remote /dev/null 'kubectl --namespace=trpg-chat get pods; kubectl --namespace=trpg-chat get events --sort-by=.lastTimestamp' || true

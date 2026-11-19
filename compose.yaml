@@ -29,12 +29,15 @@ services:
       retries: 15
   backend:
     build: ./backend
+    image: ${COMPOSE_PROJECT_NAME:-trpg-chat}-backend:local
     environment:
-      DATABASE_URL: jdbc:postgresql://postgres:5432/${DATABASE_NAME:-trpg}
-      DATABASE_USER: ${DATABASE_USER:-trpg}
-      DATABASE_PASSWORD: ${DATABASE_PASSWORD:-trpg-local}
-      REDIS_HOST: redis
-      REDIS_PORT: 6379
+      <<: &storage-connection
+        DATABASE_URL: jdbc:postgresql://postgres:5432/${DATABASE_NAME:-trpg}
+        DATABASE_USER: ${DATABASE_USER:-trpg}
+        DATABASE_PASSWORD: ${DATABASE_PASSWORD:-trpg-local}
+        REDIS_HOST: redis
+        REDIS_PORT: 6379
+      SPRING_PROFILES_ACTIVE: api
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost:${CHAT_PORT:-4173}}
@@ -52,12 +55,22 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-    healthcheck:
+    healthcheck: &app-healthcheck
       test: ["CMD-SHELL", "curl --fail --silent http://127.0.0.1:8080/actuator/health > /dev/null"]
       interval: 10s
       timeout: 5s
       start_period: 40s
       retries: 6
+  realtime:
+    image: ${COMPOSE_PROJECT_NAME:-trpg-chat}-backend:local
+    pull_policy: never
+    environment:
+      <<: *storage-connection
+      SPRING_PROFILES_ACTIVE: realtime
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck: *app-healthcheck
   chat:
     build:
       context: .
@@ -70,12 +83,15 @@ services:
         DESKTOP_RELEASE_BASE_URL: ${DESKTOP_RELEASE_BASE_URL:-}
     environment:
       TRPG_UPSTREAM_SCHEME: ${CHAT_UPSTREAM_SCHEME:-http}
+      TRPG_REALTIME_HOST: realtime
     ports:
       - "${CHAT_BIND_ADDRESS:-127.0.0.1}:${CHAT_PORT:-4173}:80"
     depends_on:
       backend:
         condition: service_healthy
         restart: true
+      realtime:
+        condition: service_healthy
   admin:
     build:
       context: .
@@ -86,12 +102,15 @@ services:
         VITE_CHAT_URL: ${VITE_CHAT_URL:-http://localhost:${CHAT_PORT:-4173}}
     environment:
       TRPG_UPSTREAM_SCHEME: ${ADMIN_UPSTREAM_SCHEME:-http}
+      TRPG_REALTIME_HOST: realtime
     ports:
       - "127.0.0.1:${ADMIN_PORT:-4174}:80"
     depends_on:
       backend:
         condition: service_healthy
         restart: true
+      realtime:
+        condition: service_healthy
   mailpit:
     image: axllent/mailpit:v1
     ports:

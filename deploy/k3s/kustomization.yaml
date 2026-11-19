@@ -4,3 +4,8 @@ namespace: trpg-chat
 resources:
   - services.yaml
   - workloads.yaml
+patches:
+  - path: backend-storage.yaml
+    target:
+      kind: Deployment
+      name: backend|realtime

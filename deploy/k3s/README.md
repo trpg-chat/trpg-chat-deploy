@@ -8,7 +8,9 @@
 
 本仓库的 `dev` 通过 Pull Request 合入 `main` 后，**Deploy to k3s** 会构建三个 `linux/amd64` 镜像、推送到 GHCR，随后通过 SSH 在 k3s 集群应用清单。部署使用本次构建的镜像摘要，等待工作负载就绪，再检查两个公网域名及下载页。需要重新部署当前生产版本时，也可以在 Actions 页从 `main` 手动运行。
 
-两个域名解析到 k3s 的 `worker` 节点。该节点的宿主机 Nginx 终止 HTTPS，并以 ClusterIP 将请求转给集群中的聊天端及后台。Nginx 同时转发 WebSocket 升级请求。生产后端通过校验证书的 TLS 连接 `postgresql-ha` 中现有的 `app` 数据库，表放在 `trpg_chat` schema。Redis 通过 `redis-ha` 的三个 Sentinel 发现主节点，使用编号 15 的逻辑空间存放带过期时间的在线状态和限流键。后端使用单副本，升级重建时实时连接会短暂断开。
+两个域名解析到 k3s 的 `worker` 节点。该节点的宿主机 Nginx 终止 HTTPS，并以 ClusterIP 将请求转给集群中的聊天端及后台。前端 Nginx 将 `/api/` 转给 `backend`，将 `/ws` 转给 `realtime`。`realtime` 默认运行两个副本，可在 `deploy/k3s/workloads.yaml` 单独调整其副本数。
+
+生产后端通过校验证书的 TLS 连接 `postgresql-ha` 中现有的 `app` 数据库，表放在 `trpg_chat` schema。`backend` 运行 Flyway 并持久化消息。两个服务通过 `redis-ha` 的三个 Sentinel 发现 Redis 主节点，使用 DB 15 存放在线状态和限流键。API 在提交 PostgreSQL 事务后通过 Redis Pub/Sub 发送实时通知。客户端重连时通过 HTTP API 补拉历史消息。
 
 ## 首次配置集群
 

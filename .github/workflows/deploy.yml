@@ -38,6 +38,10 @@ jobs:
           DESKTOP_RELEASE_BASE_URL: ${{ vars.DESKTOP_RELEASE_BASE_URL }}
         run: |
           set -euo pipefail
+          if [[ ! -f backend/src/main/resources/application-realtime.yml ]]; then
+            echo 'The backend submodule must reference a version with the realtime profile.' >&2
+            exit 1
+          fi
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           image_namespace="ghcr.io/${GITHUB_REPOSITORY,,}"
           echo "IMAGE_NAMESPACE=$image_namespace" >> "$GITHUB_ENV"
@@ -71,4 +75,8 @@ jobs:
             status=$(curl --silent --show-error --retry 3 --max-time 15 -w '%{http_code}' -o /dev/null "https://$host/api/auth/me")
             test "$status" = 401
           done
+          status=$(curl --silent --show-error --http1.1 --retry 3 --max-time 15 -w '%{http_code}' -o /dev/null \
+            -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' \
+            -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' 'https://trpg-chat.guyuemochen.tech/ws?channelId=1')
+          test "$status" = 401
           curl --fail --silent --show-error --retry 3 --max-time 15 https://trpg-chat.guyuemochen.tech/download/ | grep -F '下载营火桌面端'

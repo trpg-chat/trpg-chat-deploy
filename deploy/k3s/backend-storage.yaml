@@ -1,0 +1,50 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+spec:
+  template:
+    spec:
+      containers:
+        - name: backend
+          env:
+            - name: DATABASE_URL
+              value: 'jdbc:postgresql://postgresql-rw.postgresql-ha.svc.cluster.local:5432/app?currentSchema=trpg_chat&sslmode=verify-full&sslrootcert=/etc/trpg-postgres/ca.crt'
+            - name: DATABASE_USER
+              value: trpg_chat
+            - name: DATABASE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: trpg-chat-storage
+                  key: DATABASE_PASSWORD
+            - name: SPRING_FLYWAY_DEFAULT_SCHEMA
+              value: trpg_chat
+            - name: SPRING_FLYWAY_CREATE_SCHEMAS
+              value: "false"
+            - name: SPRING_DATA_REDIS_DATABASE
+              value: "15"
+            - name: SPRING_DATA_REDIS_SENTINEL_MASTER
+              value: redis-ha
+            - name: SPRING_DATA_REDIS_SENTINEL_NODES
+              value: sentinel-main.redis-ha.svc.cluster.local:26379,sentinel-runner.redis-ha.svc.cluster.local:26379,sentinel-worker.redis-ha.svc.cluster.local:26379
+            - name: SPRING_DATA_REDIS_SENTINEL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: trpg-chat-storage
+                  key: REDIS_SENTINEL_PASSWORD
+            - name: SPRING_DATA_REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: trpg-chat-storage
+                  key: REDIS_PASSWORD
+          volumeMounts:
+            - name: postgres-ca
+              mountPath: /etc/trpg-postgres
+              readOnly: true
+      volumes:
+        - name: postgres-ca
+          secret:
+            secretName: trpg-chat-storage
+            items:
+              - key: ca.crt
+                path: ca.crt
