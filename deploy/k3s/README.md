@@ -6,7 +6,7 @@
 | 运营后台 | https://dashboard.trpg-chat.guyuemochen.tech/ |
 | 桌面端下载 | https://trpg-chat.guyuemochen.tech/download/ |
 
-`main` 有新提交时，**Deploy to k3s** 会构建三个 `linux/amd64` 镜像、推送到 GHCR，随后通过 SSH 在 k3s 集群应用清单。部署使用本次构建的镜像摘要，等待工作负载就绪，再检查两个公网域名及下载页。也可以在 Actions 页从 `main` 手动运行。
+本仓库的 `dev` 通过 Pull Request 合入 `main` 后，**Deploy to k3s** 会构建三个 `linux/amd64` 镜像、推送到 GHCR，随后通过 SSH 在 k3s 集群应用清单。部署使用本次构建的镜像摘要，等待工作负载就绪，再检查两个公网域名及下载页。需要重新部署当前生产版本时，也可以在 Actions 页从 `main` 手动运行。
 
 两个域名解析到 k3s 的 `worker` 节点。该节点的宿主机 Nginx 终止 HTTPS，并以 ClusterIP 将请求转给集群中的聊天端及后台。Nginx 同时转发 WebSocket 升级请求。PostgreSQL 和 Redis 各自使用单副本和独立的 `local-path` 卷，卷绑定到首次调度的节点。已有 Compose 数据需要另行迁移。保留 `trpg-chat` 命名空间和 PVC 可在后续发布中复用数据。后端使用单副本，升级重建时实时连接会短暂断开。
 
