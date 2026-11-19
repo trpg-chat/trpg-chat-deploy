@@ -1,0 +1,118 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: backend
+  template:
+    metadata:
+      labels:
+        app: backend
+    spec:
+      automountServiceAccountToken: false
+      imagePullSecrets:
+        - name: ghcr-pull
+      containers:
+        - name: backend
+          image: trpg-backend
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - secretRef:
+                name: trpg-chat-config
+          env:
+            - name: DATABASE_URL
+              value: jdbc:postgresql://postgres:5432/trpg
+            - name: DATABASE_USER
+              value: trpg
+            - name: REDIS_HOST
+              value: redis
+            - name: PUBLIC_URL
+              value: https://trpg-chat.guyuemochen.tech
+            - name: COOKIE_SECURE
+              value: "true"
+            - name: MANAGEMENT_HEALTH_MAIL_ENABLED
+              value: "false"
+          startupProbe:
+            httpGet:
+              path: /actuator/health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: http
+            periodSeconds: 5
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: chat
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: chat
+  template:
+    metadata:
+      labels:
+        app: chat
+    spec:
+      automountServiceAccountToken: false
+      imagePullSecrets:
+        - name: ghcr-pull
+      containers:
+        - name: chat
+          image: trpg-chat
+          ports:
+            - name: http
+              containerPort: 80
+          env:
+            - name: TRPG_UPSTREAM_SCHEME
+              value: https
+            - name: TRPG_BACKEND_HOST
+              value: backend.trpg-chat.svc.cluster.local
+          readinessProbe:
+            httpGet:
+              path: /download/portal.css
+              port: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: admin
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: admin
+  template:
+    metadata:
+      labels:
+        app: admin
+    spec:
+      automountServiceAccountToken: false
+      imagePullSecrets:
+        - name: ghcr-pull
+      containers:
+        - name: admin
+          image: trpg-admin
+          ports:
+            - name: http
+              containerPort: 80
+          env:
+            - name: TRPG_UPSTREAM_SCHEME
+              value: https
+            - name: TRPG_BACKEND_HOST
+              value: backend.trpg-chat.svc.cluster.local
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http

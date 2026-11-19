@@ -1,0 +1,68 @@
+name: Deploy to k3s
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: production
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          token: ${{ secrets.SOURCE_READ_TOKEN }}
+          persist-credentials: false
+          submodules: true
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - name: Build and publish images
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+          DESKTOP_DOWNLOAD_URL: ${{ vars.DESKTOP_DOWNLOAD_URL }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          image_namespace="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "IMAGE_NAMESPACE=$image_namespace" >> "$GITHUB_ENV"
+          source_label="org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          docker buildx build --push --platform linux/amd64 --label "$source_label" \
+            --tag "$image_namespace-backend:$GITHUB_SHA" --metadata-file "$RUNNER_TEMP/trpg-backend.json" backend
+          docker buildx build --push --platform linux/amd64 --label "$source_label" \
+            --tag "$image_namespace-chat:$GITHUB_SHA" --metadata-file "$RUNNER_TEMP/trpg-chat.json" \
+            --file deploy/frontend.Dockerfile --target chat --build-arg APP=chat \
+            --build-arg VITE_ADMIN_URL=https://dashboard.trpg-chat.guyuemochen.tech \
+            --build-arg DESKTOP_DOWNLOAD_URL .
+          docker buildx build --push --platform linux/amd64 --label "$source_label" \
+            --tag "$image_namespace-admin:$GITHUB_SHA" --metadata-file "$RUNNER_TEMP/trpg-admin.json" \
+            --file deploy/frontend.Dockerfile --target runtime --build-arg APP=admin \
+            --build-arg VITE_CHAT_URL=https://trpg-chat.guyuemochen.tech .
+      - name: Apply manifests and wait for readiness
+        env:
+          K3S_HOST: ${{ vars.K3S_HOST }}
+          K3S_PORT: ${{ vars.K3S_PORT }}
+          K3S_USER: ${{ vars.K3S_USER }}
+          K3S_SSH_KEY: ${{ secrets.K3S_SSH_KEY }}
+          K3S_KNOWN_HOSTS: ${{ secrets.K3S_KNOWN_HOSTS }}
+          GHCR_READ_USER: ${{ vars.GHCR_READ_USER }}
+          GHCR_READ_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
+        run: bash deploy/deploy.sh
+      - name: Verify public HTTPS endpoints
+        run: |
+          set -euo pipefail
+          for host in trpg-chat.guyuemochen.tech dashboard.trpg-chat.guyuemochen.tech; do
+            curl --fail --silent --show-error --retry 3 --max-time 15 "https://$host/" -o /dev/null
+            status=$(curl --silent --show-error --retry 3 --max-time 15 -w '%{http_code}' -o /dev/null "https://$host/api/auth/me")
+            test "$status" = 401
+          done
+          curl --fail --silent --show-error --retry 3 --max-time 15 https://trpg-chat.guyuemochen.tech/download/ | grep -F '下载营火桌面端'

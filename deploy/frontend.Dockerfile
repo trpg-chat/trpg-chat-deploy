@@ -8,6 +8,19 @@ RUN npm ci
 COPY apps/${APP}/ ./
 RUN npm run build
 
-FROM nginx:alpine
-COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf
+FROM nginx:alpine AS runtime
+ENV NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1
+ENV NGINX_ENVSUBST_FILTER=^(NGINX_LOCAL_RESOLVERS|TRPG_UPSTREAM_SCHEME|TRPG_BACKEND_HOST)$
+ENV TRPG_UPSTREAM_SCHEME=http
+ENV TRPG_BACKEND_HOST=backend
+COPY deploy/nginx.conf /etc/nginx/templates/default.conf.template
 COPY --from=build /app/dist /usr/share/nginx/html
+
+FROM node:22-alpine AS portal
+ARG DESKTOP_DOWNLOAD_URL
+WORKDIR /portal
+COPY deploy/portal/ ./
+RUN node render.mjs
+
+FROM runtime AS chat
+COPY --from=portal /portal/dist/ /usr/share/nginx/html/download/

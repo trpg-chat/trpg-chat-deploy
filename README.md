@@ -7,7 +7,7 @@
 需要 Docker 和 Docker Compose。从 GitHub 获取源码时，使用有权访问项目私有仓库的账号克隆部署仓及其子模块。
 
 ```sh
-git clone --recurse-submodules https://github.com/guyuemochen/trpg-chat-deploy.git
+git clone --recurse-submodules https://github.com/trpg-chat/trpg-chat-deploy.git
 cd trpg-chat-deploy
 ```
 
@@ -49,7 +49,11 @@ PUBLIC_URL=http://192.168.1.20:4173
 
 ## 桌面端
 
-Tauri 桌面端位于 `apps/desktop`，连接当前部署的聊天网页并使用同一套账户与消息。[下载 macOS 预发行版](https://github.com/guyuemochen/trpg-chat-desktop/releases)或查看[桌面端源码与构建说明](https://github.com/guyuemochen/trpg-chat-desktop)。
+Tauri 桌面端位于 `apps/desktop`，连接当前部署的聊天网页并使用同一套账户与消息。下载门户位于聊天站点的 `/download/`，目前提供 Apple Silicon macOS 构建。也可以查看[桌面端源码与构建说明](https://github.com/trpg-chat/trpg-chat-desktop)。
+
+## k3s 部署
+
+GitHub Actions 在 `main` 更新后部署到 k3s。聊天端使用 `trpg-chat.guyuemochen.tech`，运营后台使用 `dashboard.trpg-chat.guyuemochen.tech`。集群初始化、域名入口与 Actions 配置见 [k3s 部署说明](deploy/k3s/README.md)。
 
 ## 开发
 
@@ -87,4 +91,4 @@ npm run dev
 - `backend` 是 Java 21 + Spring Boot API。Flyway 管理 PostgreSQL 数据表，Redis 支持限流和在线状态，WebSocket 推送已提交的消息变化。
 - 后端区分平台管理员与服务器内的服主、管理员和普通成员。首版私密频道对本服服主和管理员开放。频道删除后从聊天端归档，以便运营后台处理关联举报。
 - 聊天端的 REST 和 WebSocket 客户端集中在 `apps/chat/src/api.ts`。Tauri 桌面端使用聊天站点的同源接口，登录会话由 WebView 的 Cookie 管理。
-- Compose 默认将应用端口绑定到本机。部署到公网时启用 HTTPS、`COOKIE_SECURE=true` 和真实 SMTP，并设置对外的 `PUBLIC_URL`。转发层应向后端提供可信的外部协议与主机，用于校验浏览器请求来源。当前实时连接由单个后端实例管理，横向扩展需要跨实例事件分发。
+- Compose 默认将应用端口绑定到本机。通过 HTTPS 反向代理访问时，为对应前端设置 `CHAT_UPSTREAM_SCHEME=https` 或 `ADMIN_UPSTREAM_SCHEME=https`，并配置 `COOKIE_SECURE=true`、真实 SMTP 和对外的 `PUBLIC_URL`。当前实时连接由单个后端实例管理，横向扩展需要跨实例事件分发。

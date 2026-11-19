@@ -1,0 +1,77 @@
+name: Build macOS desktop
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the build to the configured public GitHub Releases repository
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 40
+    environment: desktop-release
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          token: ${{ secrets.SOURCE_READ_TOKEN }}
+          persist-credentials: false
+          submodules: true
+      - name: Build Apple Silicon app
+        working-directory: apps/desktop
+        run: |
+          set -euo pipefail
+          npm ci
+          rustup target add aarch64-apple-darwin
+          npm run tauri build -- --target aarch64-apple-darwin --bundles app -- --locked
+          bundle='src-tauri/target/aarch64-apple-darwin/release/bundle/macos/TRPG Chat.app'
+          ditto -c -k --sequesterRsrc --keepParent "$bundle" "$RUNNER_TEMP/TRPG-Chat-macos-arm64.zip"
+          cd "$RUNNER_TEMP"
+          shasum -a 256 TRPG-Chat-macos-arm64.zip > SHA256SUMS.txt
+      - name: Upload build artifact
+        if: inputs.publish == false
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: TRPG-Chat-macos-arm64
+          path: |
+            ${{ runner.temp }}/TRPG-Chat-macos-arm64.zip
+            ${{ runner.temp }}/SHA256SUMS.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+      - name: Publish app archive to the public downloads repository
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ secrets.DESKTOP_RELEASE_TOKEN }}
+          DOWNLOAD_REPOSITORY: ${{ vars.DESKTOP_RELEASE_REPOSITORY }}
+        run: |
+          set -euo pipefail
+          : "${DOWNLOAD_REPOSITORY:?Set DESKTOP_RELEASE_REPOSITORY to OWNER/REPO}"
+          [[ "$DOWNLOAD_REPOSITORY" =~ ^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$ ]]
+          test "$(gh repo view "$DOWNLOAD_REPOSITORY" --json visibility --jq .visibility)" = PUBLIC
+          version=$(jq -er '.version | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))' apps/desktop/src-tauri/tauri.conf.json)
+          tag="v$version"
+          files=("$RUNNER_TEMP/TRPG-Chat-macos-arm64.zip" "$RUNNER_TEMP/SHA256SUMS.txt")
+          if draft=$(gh release view "$tag" --repo "$DOWNLOAD_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [[ "$draft" != true ]]; then
+              echo "$tag is already published. Update the desktop version before releasing again." >&2
+              exit 1
+            fi
+            gh release upload "$tag" --repo "$DOWNLOAD_REPOSITORY" --clobber "${files[@]}"
+            gh release edit "$tag" --repo "$DOWNLOAD_REPOSITORY" --draft=false --latest
+          else
+            gh release create "$tag" --repo "$DOWNLOAD_REPOSITORY" \
+              --title "TRPG Chat $version · macOS Apple Silicon" --latest \
+              --notes 'macOS 12 或更新版本。此应用使用临时签名，尚未经过 Apple 公证。' \
+              "${files[@]}"
+          fi

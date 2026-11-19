@@ -1,0 +1,73 @@
+# k3s 生产部署
+
+| 服务 | 地址 |
+| --- | --- |
+| 聊天端 | https://trpg-chat.guyuemochen.tech/ |
+| 运营后台 | https://dashboard.trpg-chat.guyuemochen.tech/ |
+| 桌面端下载 | https://trpg-chat.guyuemochen.tech/download/ |
+
+`main` 有新提交时，**Deploy to k3s** 会构建三个 `linux/amd64` 镜像、推送到 GHCR，随后通过 SSH 在 k3s 集群应用清单。部署使用本次构建的镜像摘要，等待工作负载就绪，再检查两个公网域名及下载页。也可以在 Actions 页从 `main` 手动运行。
+
+两个域名解析到 k3s 的 `worker` 节点。该节点的宿主机 Nginx 终止 HTTPS，并以 ClusterIP 将请求转给集群中的聊天端及后台。Nginx 同时转发 WebSocket 升级请求。PostgreSQL 和 Redis 各自使用单副本和独立的 `local-path` 卷，卷绑定到首次调度的节点。已有 Compose 数据需要另行迁移。保留 `trpg-chat` 命名空间和 PVC 可在后续发布中复用数据。后端使用单副本，升级重建时实时连接会短暂断开。
+
+## 首次配置集群
+
+在能以集群管理员身份运行 `kubectl` 的环境中，从仓库根目录执行：
+
+```sh
+kubectl create namespace trpg-chat --dry-run=client -o yaml | kubectl apply -f -
+kubectl apply -f deploy/k3s/rbac.yaml
+kubectl -n trpg-chat apply -f deploy/k3s/services.yaml
+```
+
+将 `deploy/k3s/runtime.env.example` 复制到仓库外的私有文件，填写数据库密码和 SMTP。需要初始化平台管理员时，填写邮箱与至少 10 个字符、最多 72 字节的密码。用填写好的文件创建 Kubernetes Secret：
+
+```sh
+kubectl -n trpg-chat create secret generic trpg-chat-config \
+  --from-env-file=/path/to/trpg-chat-runtime.env
+```
+
+为部署账号预建镜像拉取 Secret。GitHub Actions 会用 `GHCR_READ_TOKEN` 和 `GHCR_READ_USER` 更新该 Secret。已有正确配置时也可沿用集群中的 Secret：
+
+```sh
+kubectl -n trpg-chat create secret docker-registry ghcr-pull \
+  --docker-server=ghcr.io --docker-username=placeholder --docker-password=placeholder
+```
+
+为 Actions 准备专用 SSH 账号，将 SSH 公钥放入该账号的 `authorized_keys`。在该账号下配置 `kubectl`，让它通过 `github-deploy` ServiceAccount 访问同一集群。保持 kubeconfig 仅该账号可读，凭据失效前更新。`rbac.yaml` 只授予部署 `trpg-chat` 所需的命名空间权限。可用 `kubectl auth can-i patch deployments -n trpg-chat` 检查账号能否部署。
+
+## 首次配置公网入口
+
+在两个域名均指向 `worker` 且公网可以访问该节点的 80 和 443 端口后，将 `configure-edge.sh` 和 `edge-nginx.conf` 复制到该节点的同一目录。在 `worker` 上以能查询 Service 并管理系统 Nginx 的账号执行：
+
+```sh
+bash configure-edge.sh your-acme-email@example.com
+```
+
+脚本用 Certbot 的 webroot 模式申请两个域名共用的证书，并添加独立的 Nginx 配置。已有 Certbot 账号时可以省略邮箱。证书续期由现有 `certbot.timer` 执行，续期成功后会重载 Nginx。若重新创建了聊天端或后台 Service，重新运行脚本同步新的 ClusterIP。
+
+## 配置 GitHub Actions
+
+在部署仓库创建 `production` Environment，配置以下 Secret 和变量：
+
+| 类型 | 名称 | 值 |
+| --- | --- | --- |
+| Secret | `SOURCE_READ_TOKEN` | 对部署仓及四个私有子模块仓有 `Contents: read` 权限的 token。可放在仓库级供两个工作流共用。 |
+| Secret | `K3S_SSH_KEY` | 专用 SSH 账号的私钥。 |
+| Secret | `K3S_KNOWN_HOSTS` | 已核实指纹的服务器 `known_hosts` 记录。非默认端口使用 `[主机]:端口` 格式。 |
+| Secret | `GHCR_READ_TOKEN` | 具有 `read:packages` 权限、可读取本仓库 GHCR 包的 classic PAT。已有可用的 `ghcr-pull` Secret 时可以省略。 |
+| Variable | `K3S_HOST` | Actions runner 可访问的 SSH 主机。 |
+| Variable | `K3S_USER` | 已配置集群权限的 SSH 账号。 |
+| Variable | `K3S_PORT` | SSH 端口。默认 `22`。 |
+| Variable | `GHCR_READ_USER` | `GHCR_READ_TOKEN` 所属的 GitHub 用户名。 |
+| Variable | `DESKTOP_DOWNLOAD_URL` | 可选。公开的桌面 ZIP 下载地址，用于下一次网页镜像构建。 |
+
+## 发布桌面端
+
+桌面端单独构建。生产集群仅提供下载门户，安装包由网页链接指向外部托管地址。`DESKTOP_DOWNLOAD_URL` 留空时，门户指向现有私有 GitHub 预发行包，需要有仓库访问权限的账号下载。
+
+从 `main` 运行 **Build macOS desktop** 会在 GitHub 的 macOS runner 上构建 Apple Silicon ZIP 和 SHA-256 校验文件。默认将结果保存为有效期 7 天的 Actions 构建产物，供有部署仓权限的账号验证。
+
+面向访客公开下载时，可在独立的公开仓库托管二进制包。创建 `desktop-release` Environment，设置 `DESKTOP_RELEASE_REPOSITORY` 为该仓库的 `OWNER/REPO`，设置 `DESKTOP_RELEASE_TOKEN` 为仅对该仓库有 `Contents: write` 权限的 token。运行工作流时启用 `publish`，即可将 ZIP 和校验文件上传到仓库 Release。工作流根据 Tauri 配置中的版本号创建 Release，发布新版本前需要更新桌面子模块版本。
+
+将 `production` 的 `DESKTOP_DOWNLOAD_URL` 指向 `https://github.com/OWNER/REPO/releases/latest/download/TRPG-Chat-macos-arm64.zip` 后运行一次网页部署。此后新的 Release 使用同一资源名，门户会指向最新发布的版本。当前构建使用临时签名，尚未经过 Apple 公证。

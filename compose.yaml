@@ -62,9 +62,13 @@ services:
     build:
       context: .
       dockerfile: deploy/frontend.Dockerfile
+      target: chat
       args:
         APP: chat
         VITE_ADMIN_URL: ${VITE_ADMIN_URL:-http://localhost:${ADMIN_PORT:-4174}}
+        DESKTOP_DOWNLOAD_URL: ${DESKTOP_DOWNLOAD_URL:-}
+    environment:
+      TRPG_UPSTREAM_SCHEME: ${CHAT_UPSTREAM_SCHEME:-http}
     ports:
       - "${CHAT_BIND_ADDRESS:-127.0.0.1}:${CHAT_PORT:-4173}:80"
     depends_on:
@@ -75,9 +79,12 @@ services:
     build:
       context: .
       dockerfile: deploy/frontend.Dockerfile
+      target: runtime
       args:
         APP: admin
         VITE_CHAT_URL: ${VITE_CHAT_URL:-http://localhost:${CHAT_PORT:-4173}}
+    environment:
+      TRPG_UPSTREAM_SCHEME: ${ADMIN_UPSTREAM_SCHEME:-http}
     ports:
       - "127.0.0.1:${ADMIN_PORT:-4174}:80"
     depends_on:
