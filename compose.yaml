@@ -37,7 +37,6 @@ services:
         DATABASE_PASSWORD: ${DATABASE_PASSWORD:-trpg-local}
         REDIS_HOST: redis
         REDIS_PORT: 6379
-      SPRING_PROFILES_ACTIVE: api
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost:${CHAT_PORT:-4173}}
@@ -62,11 +61,9 @@ services:
       start_period: 40s
       retries: 6
   realtime:
-    image: ${COMPOSE_PROJECT_NAME:-trpg-chat}-backend:local
-    pull_policy: never
+    build: ./realtime
     environment:
       <<: *storage-connection
-      SPRING_PROFILES_ACTIVE: realtime
     depends_on:
       backend:
         condition: service_healthy

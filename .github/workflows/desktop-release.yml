@@ -18,9 +18,10 @@ concurrency:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/dev' && inputs.destination == 'artifact')
     name: Build ${{ matrix.platform }}
     runs-on: ${{ matrix.runner }}
+    environment: ${{ inputs.destination == 'public-release' && 'desktop-release' || 'desktop-ci' }}
     timeout-minutes: 40
     strategy:
       fail-fast: false
@@ -44,9 +45,23 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          persist-credentials: false
+      - name: Select the desktop source revision
+        id: source
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/heads/dev ]]; then
+            echo 'ref=dev' >> "$GITHUB_OUTPUT"
+          else
+            echo "ref=$(git rev-parse HEAD:apps/desktop)" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: trpg-chat/trpg-chat-desktop
+          ref: ${{ steps.source.outputs.ref }}
+          path: apps/desktop
           token: ${{ secrets.SOURCE_READ_TOKEN }}
           persist-credentials: false
-          submodules: true
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
         run: |
@@ -59,12 +74,32 @@ jobs:
           TARGET: ${{ matrix.target }}
           BUNDLE: ${{ matrix.bundle }}
           FILENAME: ${{ matrix.filename }}
+          DESTINATION: ${{ inputs.destination }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ inputs.destination == 'public-release' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ inputs.destination == 'public-release' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
           APPIMAGE_EXTRACT_AND_RUN: '1'
         run: |
           set -euo pipefail
           npm ci
           rustup target add "$TARGET"
-          npm run tauri build -- --target "$TARGET" --bundles "$BUNDLE" -- --locked
+          build_args=(--target "$TARGET" --bundles "$BUNDLE")
+          signed=false
+          if [[ "$DESTINATION" == public-release ]]; then
+            : "${TAURI_SIGNING_PRIVATE_KEY:?Configure the desktop updater private key in desktop-release}"
+            build_args+=(--config '{"bundle":{"createUpdaterArtifacts":true}}')
+            signed=true
+          elif [[ "$GITHUB_REF" == refs/heads/dev ]]; then
+            # Dev validation signs with a disposable key. It never uses the production secret.
+            mkdir -p ci-updater-fixture
+            npm run tauri signer generate -- --ci --password 'validation-only' --write-keys ci-updater-fixture/test.key >/dev/null
+            export TAURI_SIGNING_PRIVATE_KEY="$(cat ci-updater-fixture/test.key)"
+            export TAURI_SIGNING_PRIVATE_KEY_PASSWORD=validation-only
+            node -e 'const fs=require("node:fs"); const pubkey=fs.readFileSync("ci-updater-fixture/test.key.pub", "utf8").trim();
+              fs.writeFileSync("ci-updater-fixture/config.json", JSON.stringify({ bundle: { createUpdaterArtifacts: true }, plugins: { updater: { pubkey } } }));'
+            build_args+=(--config ci-updater-fixture/config.json)
+            signed=true
+          fi
+          npm run tauri build -- "${build_args[@]}" -- --locked
           output='ci-desktop-output'
           bundle="src-tauri/target/$TARGET/release/bundle"
           mkdir -p "$output"
@@ -72,6 +107,13 @@ jobs:
             app)
               ditto -c -k --sequesterRsrc --keepParent "$bundle/macos/TRPG Chat.app" "$output/$FILENAME"
               node -p "require('./src-tauri/tauri.conf.json').version" > "$output/version.txt"
+              if [[ "$signed" == true ]]; then
+                cp "$bundle/macos/TRPG Chat.app.tar.gz" "$output/TRPG-Chat-macos-arm64.app.tar.gz"
+                cp "$bundle/macos/TRPG Chat.app.tar.gz.sig" "$output/TRPG-Chat-macos-arm64.app.tar.gz.sig"
+              fi
+              if [[ "$DESTINATION" == public-release ]]; then
+                node -p "require('./src-tauri/tauri.conf.json').plugins.updater.endpoints[0]" > "$output/update-endpoint.txt"
+              fi
               ;;
             nsis)
               cp "$bundle"/nsis/*-setup.exe "$output/$FILENAME"
@@ -80,6 +122,12 @@ jobs:
               cp "$bundle"/appimage/*.AppImage "$output/$FILENAME"
               ;;
           esac
+          if [[ "$signed" == true && "$BUNDLE" != app ]]; then
+            case "$BUNDLE" in
+              nsis) cp "$bundle"/nsis/*-setup.exe.sig "$output/$FILENAME.sig" ;;
+              appimage) cp "$bundle"/appimage/*.AppImage.sig "$output/$FILENAME.sig" ;;
+            esac
+          fi
           cd "$output"
           node -e '
             const { createHash } = require("node:crypto");
@@ -99,13 +147,16 @@ jobs:
           retention-days: 7
 
   release:
-    if: inputs.destination != 'artifact'
+    if: github.ref == 'refs/heads/main' && inputs.destination != 'artifact'
     needs: build
     runs-on: ubuntu-latest
     environment: desktop-release
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           pattern: desktop-*
@@ -138,6 +189,11 @@ jobs:
           fi
           files=(TRPG-Chat-macos-arm64.zip TRPG-Chat-windows-x64-setup.exe TRPG-Chat-linux-x64.AppImage)
           for file in "${files[@]}"; do sha256sum --check "$file.sha256"; done
+          if [[ "$DESTINATION" == public-release ]]; then
+            node ../deploy/desktop/write-update-manifest.mjs "$DOWNLOAD_REPOSITORY" "$tag"
+            files+=(TRPG-Chat-macos-arm64.app.tar.gz TRPG-Chat-macos-arm64.app.tar.gz.sig
+              TRPG-Chat-windows-x64-setup.exe.sig TRPG-Chat-linux-x64.AppImage.sig latest.json)
+          fi
           sha256sum "${files[@]}" > SHA256SUMS.txt
           if draft=$(gh release view "$tag" --repo "$DOWNLOAD_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null); then
             if [[ "$draft" != true ]]; then

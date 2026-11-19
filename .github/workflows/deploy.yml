@@ -5,6 +5,10 @@ on:
     branches: [main]
     types: [closed]
   workflow_dispatch:
+    inputs:
+      maintenance_version:
+        description: Version from the admin announcement when this rollout will disrupt users
+        type: string
 
 permissions:
   contents: read
@@ -38,8 +42,8 @@ jobs:
           DESKTOP_RELEASE_BASE_URL: ${{ vars.DESKTOP_RELEASE_BASE_URL }}
         run: |
           set -euo pipefail
-          if [[ ! -f backend/src/main/resources/application-realtime.yml ]]; then
-            echo 'The backend submodule must reference a version with the realtime profile.' >&2
+          if [[ ! -f realtime/pom.xml ]]; then
+            echo 'The realtime submodule must reference a released service revision.' >&2
             exit 1
           fi
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
@@ -49,6 +53,8 @@ jobs:
           docker buildx build --push --platform linux/amd64 --label "$source_label" \
             --tag "$image_namespace-backend:$GITHUB_SHA" --metadata-file "$RUNNER_TEMP/trpg-backend.json" backend
           docker buildx build --push --platform linux/amd64 --label "$source_label" \
+            --tag "$image_namespace-realtime:$GITHUB_SHA" --metadata-file "$RUNNER_TEMP/trpg-realtime.json" realtime
+          docker buildx build --push --platform linux/amd64 --label "$source_label" \
             --tag "$image_namespace-chat:$GITHUB_SHA" --metadata-file "$RUNNER_TEMP/trpg-chat.json" \
             --file deploy/frontend.Dockerfile --target chat --build-arg APP=chat \
             --build-arg VITE_ADMIN_URL=https://dashboard.trpg-chat.guyuemochen.tech \
@@ -57,6 +63,10 @@ jobs:
             --tag "$image_namespace-admin:$GITHUB_SHA" --metadata-file "$RUNNER_TEMP/trpg-admin.json" \
             --file deploy/frontend.Dockerfile --target runtime --build-arg APP=admin \
             --build-arg VITE_CHAT_URL=https://trpg-chat.guyuemochen.tech .
+      - name: Check the admin announcement for a disruptive rollout
+        env:
+          MANUAL_MAINTENANCE_VERSION: ${{ inputs.maintenance_version }}
+        run: bash deploy/check-release-notice.sh
       - name: Apply manifests and wait for readiness
         env:
           K3S_HOST: ${{ vars.K3S_HOST }}
@@ -75,6 +85,9 @@ jobs:
             status=$(curl --silent --show-error --retry 3 --max-time 15 -w '%{http_code}' -o /dev/null "https://$host/api/auth/me")
             test "$status" = 401
           done
+          status=$(curl --silent --show-error --retry 3 --max-time 15 -w '%{http_code}' -o /dev/null \
+            -H 'Accept: text/event-stream' 'https://trpg-chat.guyuemochen.tech/events?channelId=1')
+          test "$status" = 401
           status=$(curl --silent --show-error --http1.1 --retry 3 --max-time 15 -w '%{http_code}' -o /dev/null \
             -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' \
             -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' 'https://trpg-chat.guyuemochen.tech/ws?channelId=1')

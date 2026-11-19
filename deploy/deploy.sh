@@ -16,7 +16,7 @@ printf '%s\n' "$K3S_KNOWN_HOSTS" > "$work/known_hosts"
 cp -R deploy/k3s "$work/manifests"
 
 printf 'images:\n' >> "$work/manifests/kustomization.yaml"
-for service in backend chat admin; do
+for service in backend realtime chat admin; do
   digest=$(jq -er '."containerimage.digest" | select(test("^sha256:[a-f0-9]{64}$"))' "$RUNNER_TEMP/trpg-$service.json")
   printf '  - name: %s\n    newName: %s-%s\n    digest: %s\n' \
     "trpg-$service" "$IMAGE_NAMESPACE" "$service" "$digest" >> "$work/manifests/kustomization.yaml"
@@ -47,9 +47,17 @@ if [[ -n "${GHCR_READ_TOKEN:-}" ]]; then
   remote "$work/registry.yaml" 'kubectl --namespace=trpg-chat apply --server-side --force-conflicts --field-manager=github-deploy -f -'
 fi
 
-if ! remote "$work/deployment.yaml" 'kubectl --namespace=trpg-chat get secret trpg-chat-storage -o name &&
-  kubectl --namespace=trpg-chat apply -f - &&
-  for service in backend realtime chat admin; do
+if ! remote "$work/deployment.yaml" 'set -eu
+  kubectl --namespace=trpg-chat get secret trpg-chat-storage -o name
+  manifest=$(mktemp)
+  trap "rm -f -- \"\$manifest\"" EXIT
+  cat > "$manifest"
+  kubectl --namespace=trpg-chat apply -f "$manifest" --selector="trpg-chat/rollout!=frontend"
+  for service in backend realtime; do
+    kubectl --namespace=trpg-chat rollout status "deployment/$service" --timeout=5m || exit
+  done
+  kubectl --namespace=trpg-chat apply -f "$manifest" --selector="trpg-chat/rollout=frontend"
+  for service in chat admin; do
     kubectl --namespace=trpg-chat rollout status "deployment/$service" --timeout=5m || exit
   done'; then
   remote /dev/null 'kubectl --namespace=trpg-chat get pods; kubectl --namespace=trpg-chat get events --sort-by=.lastTimestamp' || true
