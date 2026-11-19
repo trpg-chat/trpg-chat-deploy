@@ -47,10 +47,11 @@ if [[ -n "${GHCR_READ_TOKEN:-}" ]]; then
   remote "$work/registry.yaml" 'kubectl --namespace=trpg-chat apply --server-side --force-conflicts --field-manager=github-deploy -f -'
 fi
 
-if ! remote "$work/deployment.yaml" 'kubectl --namespace=trpg-chat apply -f - &&
-  for service in postgres redis backend chat admin; do
+if ! remote "$work/deployment.yaml" 'kubectl --namespace=trpg-chat get secret trpg-chat-storage -o name &&
+  kubectl --namespace=trpg-chat apply -f - &&
+  for service in backend chat admin; do
     kubectl --namespace=trpg-chat rollout status "deployment/$service" --timeout=5m || exit
   done'; then
-  remote /dev/null 'kubectl --namespace=trpg-chat get pods,pvc; kubectl --namespace=trpg-chat get events --sort-by=.lastTimestamp' || true
+  remote /dev/null 'kubectl --namespace=trpg-chat get pods; kubectl --namespace=trpg-chat get events --sort-by=.lastTimestamp' || true
   exit 1
 fi

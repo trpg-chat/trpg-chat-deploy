@@ -3,5 +3,4 @@ kind: Kustomization
 namespace: trpg-chat
 resources:
   - services.yaml
-  - storage.yaml
   - workloads.yaml

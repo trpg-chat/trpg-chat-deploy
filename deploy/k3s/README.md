@@ -8,7 +8,7 @@
 
 本仓库的 `dev` 通过 Pull Request 合入 `main` 后，**Deploy to k3s** 会构建三个 `linux/amd64` 镜像、推送到 GHCR，随后通过 SSH 在 k3s 集群应用清单。部署使用本次构建的镜像摘要，等待工作负载就绪，再检查两个公网域名及下载页。需要重新部署当前生产版本时，也可以在 Actions 页从 `main` 手动运行。
 
-两个域名解析到 k3s 的 `worker` 节点。该节点的宿主机 Nginx 终止 HTTPS，并以 ClusterIP 将请求转给集群中的聊天端及后台。Nginx 同时转发 WebSocket 升级请求。PostgreSQL 和 Redis 各自使用单副本和独立的 `local-path` 卷，卷绑定到首次调度的节点。已有 Compose 数据需要另行迁移。保留 `trpg-chat` 命名空间和 PVC 可在后续发布中复用数据。后端使用单副本，升级重建时实时连接会短暂断开。
+两个域名解析到 k3s 的 `worker` 节点。该节点的宿主机 Nginx 终止 HTTPS，并以 ClusterIP 将请求转给集群中的聊天端及后台。Nginx 同时转发 WebSocket 升级请求。生产后端通过校验证书的 TLS 连接 `postgresql-ha` 中现有的 `app` 数据库，表放在 `trpg_chat` schema。Redis 通过 `redis-ha` 的三个 Sentinel 发现主节点，使用编号 15 的逻辑空间存放带过期时间的在线状态和限流键。后端使用单副本，升级重建时实时连接会短暂断开。
 
 ## 首次配置集群
 
@@ -20,12 +20,14 @@ kubectl apply -f deploy/k3s/rbac.yaml
 kubectl -n trpg-chat apply -f deploy/k3s/services.yaml
 ```
 
-将 `deploy/k3s/runtime.env.example` 复制到仓库外的私有文件，填写数据库密码和 SMTP。需要初始化平台管理员时，填写邮箱与至少 10 个字符、最多 72 字节的密码。用填写好的文件创建 Kubernetes Secret：
+将 `deploy/k3s/runtime.env.example` 复制到仓库外的私有文件，填写 SMTP。需要初始化平台管理员时，填写邮箱与至少 10 个字符、最多 72 字节的密码。用填写好的文件创建 Kubernetes Secret：
 
 ```sh
 kubectl -n trpg-chat create secret generic trpg-chat-config \
   --from-env-file=/path/to/trpg-chat-runtime.env
 ```
+
+发布前，在现有 `app` 数据库创建 `trpg_chat` schema 和专用登录角色，并配置 `trpg-chat-storage`。部署工作流会先确认这个 Secret 存在，再更新生产 Pod。已有独立数据库的生产环境按[共享存储切换说明](migrate-storage.md)保留数据并切换。
 
 为部署账号预建镜像拉取 Secret。GitHub Actions 会用 `GHCR_READ_TOKEN` 和 `GHCR_READ_USER` 更新该 Secret。已有正确配置时也可沿用集群中的 Secret：
 
