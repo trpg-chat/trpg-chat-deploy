@@ -24,23 +24,33 @@ done
 kubectl kustomize "$work/manifests" > "$work/deployment.yaml"
 
 remote() {
-  ssh -T -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
-    -o ConnectTimeout=15 -o ServerAliveInterval=30 -o UserKnownHostsFile="$work/known_hosts" \
-    -i "$work/key" -p "${K3S_PORT:-22}" -l "$K3S_USER" -- "$K3S_HOST" \
-    'export KUBECONFIG="${KUBECONFIG:-$HOME/.kube/config}";' "$@"
+  local input=$1 command=$2 attempt status
+  for attempt in 1 2 3; do
+    if ssh -T -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+      -o ConnectTimeout=15 -o ServerAliveInterval=30 -o UserKnownHostsFile="$work/known_hosts" \
+      -i "$work/key" -p "${K3S_PORT:-22}" -l "$K3S_USER" -- "$K3S_HOST" \
+      'export KUBECONFIG="${KUBECONFIG:-$HOME/.kube/config}";' "$command" < "$input"; then
+      return 0
+    else
+      status=$?
+    fi
+    if [[ "$status" != 255 || "$attempt" == 3 ]]; then return "$status"; fi
+    echo "SSH connection failed, retrying ($attempt/2)." >&2
+    sleep "$((attempt * 2))"
+  done
 }
 
 if [[ -n "${GHCR_READ_TOKEN:-}" ]]; then
   : "${GHCR_READ_USER:?Set GHCR_READ_USER to the GitHub username for GHCR_READ_TOKEN}"
   kubectl --namespace=trpg-chat create secret docker-registry ghcr-pull --dry-run=client -o yaml \
-    --docker-server=ghcr.io --docker-username="$GHCR_READ_USER" --docker-password="$GHCR_READ_TOKEN" |
-    remote 'kubectl --namespace=trpg-chat apply --server-side --force-conflicts --field-manager=github-deploy -f -'
+    --docker-server=ghcr.io --docker-username="$GHCR_READ_USER" --docker-password="$GHCR_READ_TOKEN" > "$work/registry.yaml"
+  remote "$work/registry.yaml" 'kubectl --namespace=trpg-chat apply --server-side --force-conflicts --field-manager=github-deploy -f -'
 fi
 
-remote 'kubectl --namespace=trpg-chat apply -f -' < "$work/deployment.yaml"
-for service in postgres redis backend chat admin; do
-  if ! remote "kubectl --namespace=trpg-chat rollout status deployment/$service --timeout=5m"; then
-    remote 'kubectl --namespace=trpg-chat get pods,pvc; kubectl --namespace=trpg-chat get events --sort-by=.lastTimestamp' || true
-    exit 1
-  fi
-done
+if ! remote "$work/deployment.yaml" 'kubectl --namespace=trpg-chat apply -f - &&
+  for service in postgres redis backend chat admin; do
+    kubectl --namespace=trpg-chat rollout status "deployment/$service" --timeout=5m || exit
+  done'; then
+  remote /dev/null 'kubectl --namespace=trpg-chat get pods,pvc; kubectl --namespace=trpg-chat get events --sort-by=.lastTimestamp' || true
+  exit 1
+fi
