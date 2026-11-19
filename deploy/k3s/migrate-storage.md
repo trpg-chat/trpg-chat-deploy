@@ -8,11 +8,13 @@
 2. 在现有 PostgreSQL 主库的 `app` 数据库中创建非超级用户登录角色 `trpg_chat`，为其设置独立密码，授予连接 `app` 的权限，并创建由该角色拥有的空 schema `trpg_chat`。应用使用该角色运行 Flyway。
 3. 准备 `trpg-chat` 命名空间的 Secret `trpg-chat-storage`。其中 `DATABASE_PASSWORD` 为 `trpg_chat` 角色的密码，`REDIS_PASSWORD` 和 `REDIS_SENTINEL_PASSWORD` 分别取自 `redis-ha/redis-ha-auth` 的 `redis-password` 和 `sentinel-password`。键 `ca.crt` 放入用于验证 PostgreSQL 主服务证书的证书。当前集群使用自签名证书，可复制 `postgresql-ha/postgresql-tls` 的公有 `tls.crt`。证书更换时同步更新这个键。已有生产数据时，在导入完成后再创建 Secret。
 
-Secret 可以通过受限目录中的环境变量文件和 PEM 文件创建。两份文件均放在仓库外：
+将三个密码分别写入仓库外受限目录中的独立文件，密码文件末尾不加换行。将 PostgreSQL 证书以 PEM 格式放在同一目录：
 
 ```sh
 kubectl -n trpg-chat create secret generic trpg-chat-storage \
-  --from-env-file=/private/path/trpg-chat-storage.env \
+  --from-file=DATABASE_PASSWORD=/private/path/database-password \
+  --from-file=REDIS_PASSWORD=/private/path/redis-password \
+  --from-file=REDIS_SENTINEL_PASSWORD=/private/path/sentinel-password \
   --from-file=ca.crt=/private/path/postgres-ca.crt
 ```
 
