@@ -57,7 +57,7 @@ GitHub Actions 在 `dev` 经 Pull Request 合入 `main` 后部署到 k3s。聊�
 
 ## 开发
 
-部署仓和各子模块仓都在 `dev` 开发。需要发布时，先提交 `dev` 到 `main` 的 Pull Request，获得明确批准后再合并。组件合并后，在部署仓的 `dev` 更新对应子模块引用，再通过部署仓的 Pull Request 发布。
+部署仓和各子模块仓都在 `dev` 开发和验证。按项目版本汇总变更并提交 `dev` 到 `main` 的发布 Pull Request，获得明确批准后再合并。组件合并后，在部署仓的 `dev` 更新对应子模块引用，再通过该版本的部署 Pull Request 发布。
 
 开发需要 JDK 21、Maven 和 Node.js 22.12 或更新的 22.x 版本。先用 Docker 启动依赖，再在三个终端分别运行后端、聊天端和运营后台。
 
