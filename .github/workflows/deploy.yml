@@ -30,6 +30,7 @@ jobs:
         env:
           GHCR_TOKEN: ${{ github.token }}
           DESKTOP_DOWNLOAD_URL: ${{ vars.DESKTOP_DOWNLOAD_URL }}
+          DESKTOP_RELEASE_BASE_URL: ${{ vars.DESKTOP_RELEASE_BASE_URL }}
         run: |
           set -euo pipefail
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
@@ -42,7 +43,7 @@ jobs:
             --tag "$image_namespace-chat:$GITHUB_SHA" --metadata-file "$RUNNER_TEMP/trpg-chat.json" \
             --file deploy/frontend.Dockerfile --target chat --build-arg APP=chat \
             --build-arg VITE_ADMIN_URL=https://dashboard.trpg-chat.guyuemochen.tech \
-            --build-arg DESKTOP_DOWNLOAD_URL .
+            --build-arg DESKTOP_DOWNLOAD_URL --build-arg DESKTOP_RELEASE_BASE_URL .
           docker buildx build --push --platform linux/amd64 --label "$source_label" \
             --tag "$image_namespace-admin:$GITHUB_SHA" --metadata-file "$RUNNER_TEMP/trpg-admin.json" \
             --file deploy/frontend.Dockerfile --target runtime --build-arg APP=admin \

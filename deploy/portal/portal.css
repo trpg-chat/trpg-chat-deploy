@@ -23,13 +23,13 @@ main { width: min(680px, calc(100% - 40px)); margin: clamp(48px, 12vh, 132px) au
 h1, h2, p { margin: 0; }
 h1 { font-size: clamp(32px, 6vw, 54px); line-height: 1.2; }
 .intro { margin-top: 16px; }
+.releases { display: grid; gap: 12px; margin-top: 36px; }
 .release {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  margin-top: 36px;
   padding: clamp(18px, 4vw, 28px);
   border: 1px solid #e5e6dc;
   border-radius: 14px;
@@ -37,7 +37,6 @@ h1 { font-size: clamp(32px, 6vw, 54px); line-height: 1.2; }
 }
 h2 { font-size: 19px; }
 .release p, .instructions { color: #536459; font-size: 14px; }
-.release .download-note { width: 100%; }
 .download {
   display: inline-block;
   padding: 10px 18px;

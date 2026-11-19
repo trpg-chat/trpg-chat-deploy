@@ -60,14 +60,15 @@ bash configure-edge.sh your-acme-email@example.com
 | Variable | `K3S_USER` | 已配置集群权限的 SSH 账号。 |
 | Variable | `K3S_PORT` | SSH 端口。默认 `22`。 |
 | Variable | `GHCR_READ_USER` | `GHCR_READ_TOKEN` 所属的 GitHub 用户名。 |
-| Variable | `DESKTOP_DOWNLOAD_URL` | 可选。公开的桌面 ZIP 下载地址，用于下一次网页镜像构建。 |
+| Variable | `DESKTOP_RELEASE_BASE_URL` | 可选。三平台 Release 的资产地址前缀，用于下一次网页镜像构建。 |
+| Variable | `DESKTOP_DOWNLOAD_URL` | 可选。覆盖 macOS ZIP 下载地址。 |
 
 ## 发布桌面端
 
-桌面端单独构建。生产集群仅提供下载门户，安装包由网页链接指向外部托管地址。`DESKTOP_DOWNLOAD_URL` 留空时，门户指向现有私有 GitHub 预发行包，需要有仓库访问权限的账号下载。
+桌面端由 **Build desktop clients** 在 GitHub runner 上并行构建。macOS Apple Silicon 提供 ZIP，Windows x64 提供 EXE，Linux x64 提供 AppImage。生产集群只提供下载门户，浏览器直接向 GitHub 获取安装包。
 
-从 `main` 运行 **Build macOS desktop** 会在 GitHub 的 macOS runner 上构建 Apple Silicon ZIP 和 SHA-256 校验文件。默认将结果保存为有效期 7 天的 Actions 构建产物，供有部署仓权限的账号验证。
+从 `main` 运行工作流，默认的 `artifact` 模式将构建产物和校验文件保存 7 天。`private-release` 模式将三个安装包发布到私有部署仓的 `desktop-v<版本>` Release。该模式使用工作流自己的 GitHub Token，需要仓库允许使用 `contents: write` 权限。
 
-面向访客公开下载时，可在独立的公开仓库托管二进制包。创建 `desktop-release` Environment，设置 `DESKTOP_RELEASE_REPOSITORY` 为该仓库的 `OWNER/REPO`，设置 `DESKTOP_RELEASE_TOKEN` 为仅对该仓库有 `Contents: write` 权限的 token。运行工作流时启用 `publish`，即可将 ZIP 和校验文件上传到仓库 Release。工作流根据 Tauri 配置中的版本号创建 Release，发布新版本前需要更新桌面子模块版本。
+面向访客公开下载可选择 `public-release`。在 `desktop-release` Environment 设置 `DESKTOP_RELEASE_REPOSITORY` 为公开下载仓的 `OWNER/REPO`，并配置仅对该仓库有 `Contents: write` 权限的 `DESKTOP_RELEASE_TOKEN`。两种 Release 模式均根据 Tauri 配置中的版本号发布，需要先更新桌面子模块版本才能发布下一版。
 
-将 `production` 的 `DESKTOP_DOWNLOAD_URL` 指向 `https://github.com/OWNER/REPO/releases/latest/download/TRPG-Chat-macos-arm64.zip` 后运行一次网页部署。此后新的 Release 使用同一资源名，门户会指向最新发布的版本。当前构建使用临时签名，尚未经过 Apple 公证。
+首次发布后将 `production` 的 `DESKTOP_RELEASE_BASE_URL` 设为 `https://github.com/OWNER/REPO/releases/latest/download`，其中 `OWNER/REPO` 是下载仓，然后运行一次网页部署。后续 Release 使用同一套资源名，门户会指向最新版本。私有 Release 需要登录有仓库访问权限的 GitHub 账号。当前 macOS 构建使用临时签名，尚未经过 Apple 公证。

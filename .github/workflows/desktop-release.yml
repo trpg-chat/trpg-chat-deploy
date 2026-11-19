@@ -1,12 +1,13 @@
-name: Build macOS desktop
+name: Build desktop clients
 
 on:
   workflow_dispatch:
     inputs:
-      publish:
-        description: Publish the build to the configured public GitHub Releases repository
-        type: boolean
-        default: false
+      destination:
+        description: Where to publish the desktop packages
+        type: choice
+        default: artifact
+        options: [artifact, private-release, public-release]
 
 permissions:
   contents: read
@@ -16,62 +17,138 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  publish:
+  build:
     if: github.ref == 'refs/heads/main'
-    runs-on: macos-15
+    name: Build ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
-    environment: desktop-release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macOS
+            runner: macos-15
+            target: aarch64-apple-darwin
+            bundle: app
+            filename: TRPG-Chat-macos-arm64.zip
+          - platform: Windows
+            runner: windows-2025
+            target: x86_64-pc-windows-msvc
+            bundle: nsis
+            filename: TRPG-Chat-windows-x64-setup.exe
+          - platform: Linux
+            runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            bundle: appimage
+            filename: TRPG-Chat-linux-x64.AppImage
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           token: ${{ secrets.SOURCE_READ_TOKEN }}
           persist-credentials: false
           submodules: true
-      - name: Build Apple Silicon app
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev patchelf
+      - name: Build and package desktop app
+        shell: bash
         working-directory: apps/desktop
+        env:
+          TARGET: ${{ matrix.target }}
+          BUNDLE: ${{ matrix.bundle }}
+          FILENAME: ${{ matrix.filename }}
+          APPIMAGE_EXTRACT_AND_RUN: '1'
         run: |
           set -euo pipefail
           npm ci
-          rustup target add aarch64-apple-darwin
-          npm run tauri build -- --target aarch64-apple-darwin --bundles app -- --locked
-          bundle='src-tauri/target/aarch64-apple-darwin/release/bundle/macos/TRPG Chat.app'
-          ditto -c -k --sequesterRsrc --keepParent "$bundle" "$RUNNER_TEMP/TRPG-Chat-macos-arm64.zip"
-          cd "$RUNNER_TEMP"
-          shasum -a 256 TRPG-Chat-macos-arm64.zip > SHA256SUMS.txt
-      - name: Upload build artifact
-        if: inputs.publish == false
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+          rustup target add "$TARGET"
+          npm run tauri build -- --target "$TARGET" --bundles "$BUNDLE" -- --locked
+          output='ci-desktop-output'
+          bundle="src-tauri/target/$TARGET/release/bundle"
+          mkdir -p "$output"
+          case "$BUNDLE" in
+            app)
+              ditto -c -k --sequesterRsrc --keepParent "$bundle/macos/TRPG Chat.app" "$output/$FILENAME"
+              node -p "require('./src-tauri/tauri.conf.json').version" > "$output/version.txt"
+              ;;
+            nsis)
+              cp "$bundle"/nsis/*-setup.exe "$output/$FILENAME"
+              ;;
+            appimage)
+              cp "$bundle"/appimage/*.AppImage "$output/$FILENAME"
+              ;;
+          esac
+          cd "$output"
+          node -e '
+            const { createHash } = require("node:crypto");
+            const { createReadStream } = require("node:fs");
+            const file = process.argv[1];
+            const hash = createHash("sha256");
+            const input = createReadStream(file);
+            input.on("data", chunk => hash.update(chunk));
+            input.on("end", () => console.log(hash.digest("hex") + "  " + file));
+          ' "$FILENAME" > "$FILENAME.sha256"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: TRPG-Chat-macos-arm64
-          path: |
-            ${{ runner.temp }}/TRPG-Chat-macos-arm64.zip
-            ${{ runner.temp }}/SHA256SUMS.txt
+          name: desktop-${{ matrix.target }}
+          path: apps/desktop/ci-desktop-output/
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
-      - name: Publish app archive to the public downloads repository
-        if: inputs.publish
+
+  release:
+    if: inputs.destination != 'artifact'
+    needs: build
+    runs-on: ubuntu-latest
+    environment: desktop-release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: desktop-*
+          path: packages
+          merge-multiple: true
+      - name: Verify packages and publish Release
+        working-directory: packages
         env:
-          GH_TOKEN: ${{ secrets.DESKTOP_RELEASE_TOKEN }}
+          DESTINATION: ${{ inputs.destination }}
+          PRIVATE_RELEASE_TOKEN: ${{ github.token }}
+          PUBLIC_RELEASE_TOKEN: ${{ secrets.DESKTOP_RELEASE_TOKEN }}
           DOWNLOAD_REPOSITORY: ${{ vars.DESKTOP_RELEASE_REPOSITORY }}
         run: |
           set -euo pipefail
-          : "${DOWNLOAD_REPOSITORY:?Set DESKTOP_RELEASE_REPOSITORY to OWNER/REPO}"
-          [[ "$DOWNLOAD_REPOSITORY" =~ ^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$ ]]
-          test "$(gh repo view "$DOWNLOAD_REPOSITORY" --json visibility --jq .visibility)" = PUBLIC
-          version=$(jq -er '.version | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))' apps/desktop/src-tauri/tauri.conf.json)
-          tag="v$version"
-          files=("$RUNNER_TEMP/TRPG-Chat-macos-arm64.zip" "$RUNNER_TEMP/SHA256SUMS.txt")
+          version=$(<version.txt)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          target=()
+          if [[ "$DESTINATION" == public-release ]]; then
+            : "${DOWNLOAD_REPOSITORY:?Set DESKTOP_RELEASE_REPOSITORY to a public OWNER/REPO}"
+            export GH_TOKEN="${PUBLIC_RELEASE_TOKEN:?Set DESKTOP_RELEASE_TOKEN}"
+            [[ "$DOWNLOAD_REPOSITORY" =~ ^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$ ]]
+            test "$(gh repo view "$DOWNLOAD_REPOSITORY" --json visibility --jq .visibility)" = PUBLIC
+            tag="v$version"
+          else
+            export GH_TOKEN="$PRIVATE_RELEASE_TOKEN"
+            DOWNLOAD_REPOSITORY="$GITHUB_REPOSITORY"
+            test "$(gh repo view "$DOWNLOAD_REPOSITORY" --json visibility --jq .visibility)" = PRIVATE
+            target=(--target "$GITHUB_SHA")
+            tag="desktop-v$version"
+          fi
+          files=(TRPG-Chat-macos-arm64.zip TRPG-Chat-windows-x64-setup.exe TRPG-Chat-linux-x64.AppImage)
+          for file in "${files[@]}"; do sha256sum --check "$file.sha256"; done
+          sha256sum "${files[@]}" > SHA256SUMS.txt
           if draft=$(gh release view "$tag" --repo "$DOWNLOAD_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null); then
             if [[ "$draft" != true ]]; then
               echo "$tag is already published. Update the desktop version before releasing again." >&2
               exit 1
             fi
-            gh release upload "$tag" --repo "$DOWNLOAD_REPOSITORY" --clobber "${files[@]}"
+            gh release upload "$tag" --repo "$DOWNLOAD_REPOSITORY" --clobber "${files[@]}" SHA256SUMS.txt
             gh release edit "$tag" --repo "$DOWNLOAD_REPOSITORY" --draft=false --latest
           else
-            gh release create "$tag" --repo "$DOWNLOAD_REPOSITORY" \
-              --title "TRPG Chat $version · macOS Apple Silicon" --latest \
-              --notes 'macOS 12 或更新版本。此应用使用临时签名，尚未经过 Apple 公证。' \
-              "${files[@]}"
+            gh release create "$tag" --repo "$DOWNLOAD_REPOSITORY" "${target[@]}" \
+              --title "TRPG Chat $version · Desktop" --latest \
+              --notes '包括 macOS Apple Silicon、Windows x64 和 Linux x64。macOS 使用临时签名，尚未经过 Apple 公证。' \
+              "${files[@]}" SHA256SUMS.txt
           fi

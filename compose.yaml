@@ -67,6 +67,7 @@ services:
         APP: chat
         VITE_ADMIN_URL: ${VITE_ADMIN_URL:-http://localhost:${ADMIN_PORT:-4174}}
         DESKTOP_DOWNLOAD_URL: ${DESKTOP_DOWNLOAD_URL:-}
+        DESKTOP_RELEASE_BASE_URL: ${DESKTOP_RELEASE_BASE_URL:-}
     environment:
       TRPG_UPSTREAM_SCHEME: ${CHAT_UPSTREAM_SCHEME:-http}
     ports:

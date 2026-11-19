@@ -18,6 +18,7 @@ COPY --from=build /app/dist /usr/share/nginx/html
 
 FROM node:22-alpine AS portal
 ARG DESKTOP_DOWNLOAD_URL
+ARG DESKTOP_RELEASE_BASE_URL
 WORKDIR /portal
 COPY deploy/portal/ ./
 RUN node render.mjs

@@ -49,7 +49,7 @@ PUBLIC_URL=http://192.168.1.20:4173
 
 ## 桌面端
 
-Tauri 桌面端位于 `apps/desktop`，连接当前部署的聊天网页并使用同一套账户与消息。下载门户位于聊天站点的 `/download/`，目前提供 Apple Silicon macOS 构建。也可以查看[桌面端源码与构建说明](https://github.com/trpg-chat/trpg-chat-desktop)。
+Tauri 桌面端位于 `apps/desktop`，连接当前部署的聊天网页并使用同一套账户与消息。下载门户位于聊天站点的 `/download/`，支持 Apple Silicon macOS、Windows x64 和 Linux x64 构建。也可以查看[桌面端源码与构建说明](https://github.com/trpg-chat/trpg-chat-desktop)。
 
 ## k3s 部署
 
