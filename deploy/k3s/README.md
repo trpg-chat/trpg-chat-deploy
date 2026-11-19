@@ -6,11 +6,15 @@
 | 运营后台 | https://dashboard.trpg-chat.guyuemochen.tech/ |
 | 桌面端下载 | https://trpg-chat.guyuemochen.tech/download/ |
 
-本仓库的 `dev` 通过 Pull Request 合入 `main` 后，**Deploy to k3s** 会构建三个 `linux/amd64` 镜像、推送到 GHCR，随后通过 SSH 在 k3s 集群应用清单。部署使用本次构建的镜像摘要，等待工作负载就绪，再检查两个公网域名及下载页。需要重新部署当前生产版本时，也可以在 Actions 页从 `main` 手动运行。
+本仓库的 `dev` 通过发布 Pull Request 合入 `main` 后，**Deploy to k3s** 构建 HTTP API、实时服务和两个前端镜像，推送到 GHCR，再通过 SSH 更新 k3s。先等待 API 和实时服务的滚动更新就绪，再更新前端，最终检查公网域名、SSE 和下载页。需要重新部署当前生产版本时，也可在 Actions 页从 `main` 手动运行。
 
-两个域名解析到 k3s 的 `worker` 节点。该节点的宿主机 Nginx 终止 HTTPS，并以 ClusterIP 将请求转给集群中的聊天端及后台。前端 Nginx 将 `/api/` 转给 `backend`，将 `/ws` 转给 `realtime`。`realtime` 默认运行两个副本，可在 `deploy/k3s/workloads.yaml` 单独调整其副本数。
+两个域名解析到 k3s 的 `worker` 节点。该节点的宿主机 Nginx 终止 HTTPS，并以 ClusterIP 将请求转给集群中的聊天端及后台。前端 Nginx 将 `/api/` 转给 `backend`，将 SSE `/events` 转给独立的 `realtime`，并为仍在运行的旧客户端保留 `/ws`。SSE 禁用响应缓冲。`realtime` 默认运行两个副本，可在 `deploy/k3s/workloads.yaml` 单独调整其副本数。
 
 生产后端通过校验证书的 TLS 连接 `postgresql-ha` 中现有的 `app` 数据库，表放在 `trpg_chat` schema。`backend` 运行 Flyway 并持久化消息。两个服务通过 `redis-ha` 的三个 Sentinel 发现 Redis 主节点，使用 DB 15 存放在线状态和限流键。API 在提交 PostgreSQL 事务后通过 Redis Pub/Sub 发送实时通知。客户端重连时通过 HTTP API 补拉历史消息。
+
+## 需要中断时的发布
+
+常规更新保留 PostgreSQL 登录会话，客户端会在实时连接切换时重连并补读。发布时检查数据库迁移与新旧代码的兼容性。变更确实需要停服、暂停写入或中断用户操作时，由平台管理员先在运营后台的「全服通知」填写影响、时间及对应版本，再在发布 PR 添加 `maintenance:<版本>` 标签。手动部署同类变更时填写 `maintenance_version`。部署在应用清单前检查对应公告已展示至少 1 分钟且仍有效至少 15 分钟。公告功能需先随兼容的正常版本上线，更新后的聊天客户端才可以接收全服通知。
 
 ## 首次配置集群
 
@@ -56,7 +60,7 @@ bash configure-edge.sh your-acme-email@example.com
 
 | 类型 | 名称 | 值 |
 | --- | --- | --- |
-| Secret | `SOURCE_READ_TOKEN` | 对部署仓及四个私有子模块仓有 `Contents: read` 权限的 token。可放在仓库级供两个工作流共用。 |
+| Secret | `SOURCE_READ_TOKEN` | 对部署仓及五个私有子模块仓有 `Contents: read` 权限的 token，包含新 `trpg-chat-realtime` 仓。可放在仓库级供两个工作流共用。 |
 | Secret | `K3S_SSH_KEY` | 专用 SSH 账号的私钥。 |
 | Secret | `K3S_KNOWN_HOSTS` | 已核实指纹的服务器 `known_hosts` 记录。非默认端口使用 `[主机]:端口` 格式。 |
 | Secret | `GHCR_READ_TOKEN` | 具有 `read:packages` 权限、可读取本仓库 GHCR 包的 classic PAT。已有可用的 `ghcr-pull` Secret 时可以省略。 |
@@ -71,8 +75,8 @@ bash configure-edge.sh your-acme-email@example.com
 
 桌面端由 **Build desktop clients** 在 GitHub runner 上并行构建。macOS Apple Silicon 提供 ZIP，Windows x64 提供 EXE，Linux x64 提供 AppImage。生产集群只提供下载门户，浏览器直接向 GitHub 获取安装包。
 
-从 `main` 运行工作流，默认的 `artifact` 模式将构建产物和校验文件保存 7 天。`private-release` 模式将三个安装包发布到私有部署仓的 `desktop-v<版本>` Release。该模式使用工作流自己的 GitHub Token，需要仓库允许使用 `contents: write` 权限。
+`artifact` 模式将构建产物和校验文件保存 7 天。也可在 `dev` 运行，以临时密钥验证三平台的签名打包。正式发布从 `main` 运行。`private-release` 模式将三个安装包发布到私有部署仓的 `desktop-v<版本>` Release，使用工作流自己的 GitHub Token，需要仓库允许使用 `contents: write` 权限。
 
-面向访客公开下载可选择 `public-release`。在 `desktop-release` Environment 设置 `DESKTOP_RELEASE_REPOSITORY` 为公开下载仓的 `OWNER/REPO`，并配置仅对该仓库有 `Contents: write` 权限的 `DESKTOP_RELEASE_TOKEN`。两种 Release 模式均根据 Tauri 配置中的版本号发布，需要先更新桌面子模块版本才能发布下一版。
+面向访客公开下载使用 `public-release`。`desktop-release` Environment 中的 `DESKTOP_RELEASE_REPOSITORY` 使用 `trpg-chat/trpg-chat-downloads`，`DESKTOP_RELEASE_TOKEN` 仅需该仓库的 `Contents: write` 权限。公开发布还需 `TAURI_SIGNING_PRIVATE_KEY` 和 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`，用于签署更新包。公开 Release 需包含三个平台的更新资产和 `latest.json`。发布新版本前先更新桌面端的项目版本。已有的旧客户端需先安装首个支持更新的公开版本。
 
 首次发布后将 `production` 的 `DESKTOP_RELEASE_BASE_URL` 设为 `https://github.com/OWNER/REPO/releases/latest/download`，其中 `OWNER/REPO` 是下载仓，然后运行一次网页部署。后续 Release 使用同一套资源名，门户会指向最新版本。私有 Release 需要登录有仓库访问权限的 GitHub 账号。当前 macOS 构建使用临时签名，尚未经过 Apple 公证。
