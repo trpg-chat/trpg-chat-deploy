@@ -6,7 +6,7 @@
 | 运营后台 | https://dashboard.trpg-chat.guyuemochen.tech/ |
 | 桌面端下载 | https://trpg-chat.guyuemochen.tech/download/ |
 
-本仓库的 `dev` 通过发布 Pull Request 合入 `main` 后，**Deploy to k3s** 构建 HTTP API、实时服务和两个前端镜像，推送到 GHCR，再通过 SSH 更新 k3s。先等待 API 和实时服务的滚动更新就绪，再更新前端，最终检查公网域名、SSE 和下载页。需要重新部署当前生产版本时，也可在 Actions 页从 `main` 手动运行。
+本仓库的 `dev` 通过发布 Pull Request 合入 `main` 后，**Deploy to k3s** 构建 HTTP API、实时服务和两个前端镜像，推送到 GHCR，再通过 SSH 更新 k3s。API 先滚动更新并完成数据库迁移，之后依次更新实时服务和前端，最终检查公网域名、SSE 和下载页。需要重新部署当前生产版本时，也可在 Actions 页从 `main` 手动运行。
 
 两个域名解析到 k3s 的 `worker` 节点。该节点的宿主机 Nginx 终止 HTTPS，并以 ClusterIP 将请求转给集群中的聊天端及后台。前端 Nginx 将 `/api/` 转给 `backend`，将 SSE `/events` 转给独立的 `realtime`，并为仍在运行的旧客户端保留 `/ws`。SSE 禁用响应缓冲。`realtime` 默认运行两个副本，可在 `deploy/k3s/workloads.yaml` 单独调整其副本数。
 
@@ -53,6 +53,8 @@ bash configure-edge.sh your-acme-email@example.com
 ```
 
 脚本用 Certbot 的 webroot 模式申请两个域名共用的证书，并添加独立的 Nginx 配置。已有 Certbot 账号时可以省略邮箱。证书续期由现有 `certbot.timer` 执行，续期成功后会重载 Nginx。若重新创建了聊天端或后台 Service，重新运行脚本同步新的 ClusterIP。
+
+首次发布跑团频道时，用该发布版本的入口模板重新运行此脚本，以启用跑团资料的 8 MiB 单文件上传。开始配置角色和频道权限前，确认 API 和实时服务均完成更新。启用频道权限规则后，回滚也要使用支持该规则的 API 和实时服务版本。
 
 ## 配置 GitHub Actions
 

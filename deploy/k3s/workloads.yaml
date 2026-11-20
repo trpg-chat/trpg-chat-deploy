@@ -58,6 +58,8 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: realtime
+  labels:
+    trpg-chat/rollout: realtime
 spec:
   replicas: 2
   strategy:

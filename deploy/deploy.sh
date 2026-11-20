@@ -52,10 +52,10 @@ if ! remote "$work/deployment.yaml" 'set -eu
   manifest=$(mktemp)
   trap "rm -f -- \"\$manifest\"" EXIT
   cat > "$manifest"
-  kubectl --namespace=trpg-chat apply -f "$manifest" --selector="trpg-chat/rollout!=frontend"
-  for service in backend realtime; do
-    kubectl --namespace=trpg-chat rollout status "deployment/$service" --timeout=5m || exit
-  done
+  kubectl --namespace=trpg-chat apply -f "$manifest" --selector="trpg-chat/rollout!=frontend,trpg-chat/rollout!=realtime"
+  kubectl --namespace=trpg-chat rollout status deployment/backend --timeout=5m
+  kubectl --namespace=trpg-chat apply -f "$manifest" --selector="trpg-chat/rollout=realtime"
+  kubectl --namespace=trpg-chat rollout status deployment/realtime --timeout=5m
   kubectl --namespace=trpg-chat apply -f "$manifest" --selector="trpg-chat/rollout=frontend"
   for service in chat admin; do
     kubectl --namespace=trpg-chat rollout status "deployment/$service" --timeout=5m || exit

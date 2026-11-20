@@ -97,6 +97,7 @@ npm run dev
 - `apps/chat` 是 React + TypeScript 聊天端。包括服务器、分类与频道、邀请、成员、资料、实时聊天和消息举报。
 - `apps/admin` 是独立的 React + TypeScript 运营后台。包含用户与服务器状态管理、举报及上下文、审核决定、操作日志和全服通知。
 - `backend` 提供 HTTP API，使用 PostgreSQL 持久化消息及登录会话。独立的 `realtime` 项目通过 SSE 推送实时消息。Redis Pub/Sub 将已提交的变化广播给所有实时副本。
-- 后端区分平台管理员与服务器内的服主、管理员和普通成员。首版私密频道对本服服主和管理员开放。频道删除后从聊天端归档，以便运营后台处理关联举报。
+- 后端区分平台管理员与服务器内的服主、管理员和普通成员。服务器设置支持自定义角色、分配成员角色、编辑频道级允许和拒绝权限。私密频道默认对服主和管理员开放。频道删除后从聊天端归档，以便运营后台处理关联举报。
+- 跑团频道保留文字聊天和掷骰，可启用地图、资料和观众弹幕面板。资料存入 PostgreSQL，单文件最大 8 MiB，地图支持 PNG 和 JPEG。观众身份可用自定义角色与频道权限设置。
 - Tauri 桌面端使用聊天站点的同源接口，登录会话由 WebView 的 Cookie 管理。聊天端继续通过 HTTP 发送消息，SSE 重连后补读 PostgreSQL 中的消息。
 - Compose 默认将应用端口绑定到本机。通过 HTTPS 反向代理访问时，为对应前端设置 `CHAT_UPSTREAM_SCHEME=https` 或 `ADMIN_UPSTREAM_SCHEME=https`，并配置 `COOKIE_SECURE=true`、真实 SMTP 和对外的 `PUBLIC_URL`。使用 `docker compose up --build -d --wait --scale realtime=2` 可在本地运行两个实时副本。
