@@ -82,3 +82,17 @@ bash configure-edge.sh your-acme-email@example.com
 面向访客公开下载使用 `public-release`。`desktop-release` Environment 中的 `DESKTOP_RELEASE_REPOSITORY` 使用 `trpg-chat/trpg-chat-downloads`，`DESKTOP_RELEASE_TOKEN` 仅需该仓库的 `Contents: write` 权限。公开发布还需 `TAURI_SIGNING_PRIVATE_KEY` 和 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`，用于签署更新包。公开 Release 需包含三个平台的更新资产和 `latest.json`。发布新版本前先更新桌面端的项目版本。已有的旧客户端需先安装首个支持更新的公开版本。
 
 首次发布后将 `production` 的 `DESKTOP_RELEASE_BASE_URL` 设为 `https://github.com/OWNER/REPO/releases/latest/download`，其中 `OWNER/REPO` 是下载仓，然后运行一次网页部署。后续 Release 使用同一套资源名，门户会指向最新版本。私有 Release 需要登录有仓库访问权限的 GitHub 账号。当前 macOS 构建使用临时签名，尚未经过 Apple 公证。
+
+## 单副本测试站
+
+聊天端为 [测试聊天站](https://test.trpg-chat.guyuemochen.tech/)，运营后台为 [测试后台](https://dashboard.test.trpg-chat.guyuemochen.tech/)。`trpg-chat-test` 命名空间中，聊天端、后台、API、实时服务、PostgreSQL、Redis 和 Mailpit 各运行一个副本。测试账号、消息和登录会话存入测试专用的 2 GiB 本地 PVC。Redis 在线状态和 Mailpit 邮件会随 Pod 重建清空。可在有集群权限的机器上运行 `kubectl -n trpg-chat-test port-forward deployment/mailpit 8025:8025`，再打开本机 8025 端口检查密码重置邮件。
+
+首次部署时，在有集群管理权限的 Linux 主机运行 `bash deploy/k3s/bootstrap-test.sh`。脚本创建命名空间与专用数据库、Redis、管理员凭据，并复制只读 GHCR 拉取凭据。测试管理员邮箱为 `admin@trpg-test.invalid`，初始密码从该命名空间的 `trpg-chat-config` Secret 的 `ADMIN_PASSWORD` 键获取。
+
+在部署仓的 Actions 中从 `dev` 手动运行 **Build k3s test site**。每次从聊天端、运营后台、API 和实时服务各自的 `dev` 构建，组件提交记录在运行摘要中。下载该次运行的 `trpg-chat-test` 构件并解压，在能访问集群的机器运行：
+
+```sh
+bash deploy/k3s/apply-test.sh trpg-chat-test.yaml
+```
+
+构件中的应用镜像按摘要固定。脚本等待数据服务及 API 就绪后，再更新实时服务和两个前端。首次部署时，将 `configure-edge.sh` 和 `edge-nginx.conf` 放在 worker 的同一目录，以 root 运行 `bash configure-edge.sh --test`，为两个测试域名配置 HTTPS。聊天端或后台 Service 重建并更换 ClusterIP 后，重新执行该命令。
