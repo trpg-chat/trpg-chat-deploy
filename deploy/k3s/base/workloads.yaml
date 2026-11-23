@@ -93,6 +93,11 @@ spec:
           ports:
             - name: http
               containerPort: 8080
+          env:
+            - name: REALTIME_NODE
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
           lifecycle:
             preStop:
               exec:

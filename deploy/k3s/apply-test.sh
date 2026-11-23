@@ -10,7 +10,7 @@ for service in postgres redis mailpit backend; do
   k rollout status "deployment/$service" --timeout=5m
 done
 k apply -f "$manifest" -l 'trpg-chat/rollout=realtime'
-k rollout status deployment/realtime --timeout=5m
+k rollout status deployment -l 'trpg-chat/rollout=realtime' --timeout=5m
 k apply -f "$manifest" -l 'trpg-chat/rollout=frontend'
 for service in chat admin; do
   k rollout status "deployment/$service" --timeout=5m

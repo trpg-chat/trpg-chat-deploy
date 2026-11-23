@@ -8,6 +8,8 @@ spec:
       containers:
         - name: backend
           env:
+            - name: REALTIME_POOLS
+              value: default,secondary
             - name: PUBLIC_URL
               value: https://test.trpg-chat.guyuemochen.tech
             - name: SPRING_MAIL_HOST

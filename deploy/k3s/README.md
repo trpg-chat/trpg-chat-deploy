@@ -85,7 +85,7 @@ bash configure-edge.sh your-acme-email@example.com
 
 ## 单副本测试站
 
-聊天端为 [测试聊天站](https://test.trpg-chat.guyuemochen.tech/)，运营后台为 [测试后台](https://dashboard.test.trpg-chat.guyuemochen.tech/)。`trpg-chat-test` 命名空间中，聊天端、后台、API、实时服务、PostgreSQL、Redis 和 Mailpit 各运行一个副本。测试账号、消息和登录会话存入测试专用的 2 GiB 本地 PVC。Redis 在线状态和 Mailpit 邮件会随 Pod 重建清空。可在有集群权限的机器上运行 `kubectl -n trpg-chat-test port-forward deployment/mailpit 8025:8025`，再打开本机 8025 端口检查密码重置邮件。
+聊天端为 [测试聊天站](https://test.trpg-chat.guyuemochen.tech/)，运营后台为 [测试后台](https://dashboard.test.trpg-chat.guyuemochen.tech/)。`trpg-chat-test` 命名空间中，聊天端、后台、API、PostgreSQL、Redis 和 Mailpit 各运行一个副本。实时服务按分片部署，各分片初始运行一个副本。测试账号、消息和登录会话存入测试专用的 2 GiB 本地 PVC。Redis 在线状态和 Mailpit 邮件会随 Pod 重建清空。可在有集群权限的机器上运行 `kubectl -n trpg-chat-test port-forward deployment/mailpit 8025:8025`，再打开本机 8025 端口检查密码重置邮件。
 
 首次部署时，在有集群管理权限的 Linux 主机运行 `bash deploy/k3s/bootstrap-test.sh`。脚本创建命名空间与专用数据库、Redis、管理员凭据，并复制只读 GHCR 拉取凭据。测试管理员邮箱为 `admin@trpg-test.invalid`，初始密码从该命名空间的 `trpg-chat-config` Secret 的 `ADMIN_PASSWORD` 键获取。
 
@@ -96,3 +96,12 @@ bash deploy/k3s/apply-test.sh trpg-chat-test.yaml
 ```
 
 构件中的应用镜像按摘要固定。脚本等待数据服务及 API 就绪后，再更新实时服务和两个前端。首次部署时，将 `configure-edge.sh` 和 `edge-nginx.conf` 放在 worker 的同一目录，以 root 运行 `bash configure-edge.sh --test`，为两个测试域名配置 HTTPS。聊天端或后台 Service 重建并更换 ClusterIP 后，重新执行该命令。
+
+
+### 测试环境的实时分片
+
+服主在「服务器设置 → 实时分片」更改频道推送所在的分片。默认分片优先调度至 `kvm-worker`，分片 2 优先调度至 `kvm-guyuedev`。这两个首选节点使用软亲和性。实时服务收到分片变更后会关闭该跑团的频道连接，客户端重连到新分片并补拉历史。登录、消息写入、历史查询和账号级未读通知使用共享服务。测试环境的两个分片使用同一镜像摘要。
+
+在测试覆盖层声明新的 `realtime-<分片 ID>` Deployment 和同名 Service，设置该 Deployment 的 `REALTIME_POOL` 和首选节点，并将分片 ID 加入后端的 `REALTIME_POOLS`。需要扩容时，在该覆盖层调整目标 Deployment 的副本数。新增副本会通过 Redis 定期报告所在节点、活跃连接数和 `REALTIME_CONNECTION_TARGET`。测试的初始目标是每副本 200 条 SSE 连接。按压测结果调整目标，Dashboard 会显示每个分片的合计估算余量。这个目标用于容量规划。
+
+默认分片在测试及生产都保留原有 Service 名称。分片 Service 暂无可用端点时，入口会回退到默认实时服务。生产覆盖层默认只启用默认分片。

@@ -7,6 +7,7 @@ resources:
   - redis.yaml
   - mailpit.yaml
   - network.yaml
+  - realtime-secondary.yaml
 replicas:
   - name: realtime
     count: 1
@@ -14,8 +15,9 @@ patches:
   - path: app-storage.yaml
     target:
       kind: Deployment
-      name: backend|realtime
+      name: backend|realtime|realtime-secondary
   - path: backend.yaml
+  - path: realtime-default.yaml
 replacements:
   # Nginx's asynchronous resolver needs the upstream Service FQDNs.
   - source:
