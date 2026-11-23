@@ -29,14 +29,14 @@ for component in backend realtime realtime-secondary; do
   if [[ $component != backend ]]; then
     printf 'server { listen 8080; location = /events { return 200 "%s $arg_channelId:$arg_scope"; } }\n' "$component" > "$tmp/$component.conf"
   fi
-  created+=("$(docker run -d --network "$net" --network-alias "$component.trpg-test.svc.cluster.local" \
+  created+=("$(docker run -d --network "$net" --network-alias "$component.trpg-chat-test.svc.cluster.local" \
     -v "$tmp/$component.conf:/etc/nginx/conf.d/default.conf:ro" nginx:alpine)")
 done
 created+=("$(docker run -d --network "$net" -p 127.0.0.1::80 \
     -e NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1 \
     -e 'NGINX_ENVSUBST_FILTER=^(NGINX_LOCAL_RESOLVERS|TRPG_UPSTREAM_SCHEME|TRPG_BACKEND_HOST|TRPG_REALTIME_HOST)$' \
-    -e TRPG_UPSTREAM_SCHEME=http -e TRPG_BACKEND_HOST=backend.trpg-test.svc.cluster.local \
-    -e TRPG_REALTIME_HOST=realtime.trpg-test.svc.cluster.local \
+    -e TRPG_UPSTREAM_SCHEME=http -e TRPG_BACKEND_HOST=backend.trpg-chat-test.svc.cluster.local \
+    -e TRPG_REALTIME_HOST=realtime.trpg-chat-test.svc.cluster.local \
     -v "$PWD/deploy/nginx.conf:/etc/nginx/templates/default.conf.template:ro" nginx:alpine)")
 proxy=${created[3]}
 url="http://$(docker port "$proxy" 80)"
