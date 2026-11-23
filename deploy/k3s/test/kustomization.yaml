@@ -8,6 +8,7 @@ resources:
   - mailpit.yaml
   - network.yaml
   - realtime-secondary.yaml
+  - notifications.yaml
 replicas:
   - name: realtime
     count: 1
@@ -18,6 +19,7 @@ patches:
       name: backend|realtime|realtime-secondary
   - path: backend.yaml
   - path: realtime-default.yaml
+  - path: chat-notifications.yaml
 replacements:
   # Nginx's asynchronous resolver needs the upstream Service FQDNs.
   - source:

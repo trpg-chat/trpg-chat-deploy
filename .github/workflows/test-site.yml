@@ -17,7 +17,7 @@ jobs:
           persist-credentials: false
       - name: Verify realtime shard routing and fallback
         run: bash deploy/test-realtime-routing.sh
-      - name: Check out the four dev components
+      - name: Check out the dev components
         env:
           GH_TOKEN: ${{ secrets.SOURCE_READ_TOKEN }}
         run: |
@@ -27,9 +27,12 @@ jobs:
             gh repo clone "$url" "$path" -- --branch dev --single-branch --depth 1
             printf '%s %s\n' "$path" "$(git -C "$path" rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
           done
+          gh repo clone trpg-chat/trpg-chat-notifications notifications -- --branch dev --single-branch --depth 1
+          printf '%s %s\n' notifications "$(git -C notifications rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
       - name: Build and publish test images
         env:
+          BUILD_NOTIFICATIONS: "true"
           GHCR_TOKEN: ${{ github.token }}
           IMAGE_TAG: test-${{ github.run_id }}-${{ github.run_attempt }}
           CHAT_URL: https://test.trpg-chat.guyuemochen.tech
@@ -41,7 +44,7 @@ jobs:
           set -euo pipefail
           {
             echo 'images:'
-            for service in backend realtime chat admin; do
+            for service in backend realtime notifications chat admin; do
               digest=$(jq -er '."containerimage.digest" | select(test("^sha256:[a-f0-9]{64}$"))' "$RUNNER_TEMP/trpg-$service.json")
               printf '  - name: trpg-%s\n    newName: %s-%s\n    digest: %s\n' "$service" "$IMAGE_NAMESPACE" "$service" "$digest"
             done

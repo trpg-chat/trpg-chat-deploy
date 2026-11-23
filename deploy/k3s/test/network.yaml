@@ -36,7 +36,7 @@ spec:
             matchExpressions:
               - key: app
                 operator: In
-                values: [backend, realtime, realtime-secondary]
+                values: [backend, realtime, realtime-secondary, notifications]
       ports:
         - {port: 5432, protocol: TCP}
         - {port: 6379, protocol: TCP}
