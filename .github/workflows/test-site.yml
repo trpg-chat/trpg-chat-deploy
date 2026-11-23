@@ -1,0 +1,52 @@
+name: Build k3s test site
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check out the four dev components
+        env:
+          GH_TOKEN: ${{ secrets.SOURCE_READ_TOKEN }}
+        run: |
+          set -eu
+          for path in backend realtime apps/chat apps/admin; do
+            url=$(git config -f .gitmodules --get "submodule.$path.url")
+            gh repo clone "$url" "$path" -- --branch dev --single-branch --depth 1
+            printf '%s %s\n' "$path" "$(git -C "$path" rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
+          done
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - name: Build and publish test images
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+          IMAGE_TAG: test-${{ github.run_id }}-${{ github.run_attempt }}
+          CHAT_URL: https://test.trpg-chat.guyuemochen.tech
+          ADMIN_URL: https://dashboard.test.trpg-chat.guyuemochen.tech
+          DESKTOP_RELEASE_BASE_URL: https://github.com/trpg-chat/trpg-chat-downloads/releases/latest/download
+        run: bash deploy/build-images.sh
+      - name: Render the test namespace with immutable image digests
+        run: |
+          set -euo pipefail
+          {
+            echo 'images:'
+            for service in backend realtime chat admin; do
+              digest=$(jq -er '."containerimage.digest" | select(test("^sha256:[a-f0-9]{64}$"))' "$RUNNER_TEMP/trpg-$service.json")
+              printf '  - name: trpg-%s\n    newName: %s-%s\n    digest: %s\n' "$service" "$IMAGE_NAMESPACE" "$service" "$digest"
+            done
+          } >> deploy/k3s/test/kustomization.yaml
+          kubectl kustomize deploy/k3s/test > "$RUNNER_TEMP/trpg-chat-test.yaml"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: trpg-chat-test
+          path: ${{ runner.temp }}/trpg-chat-test.yaml
+          if-no-files-found: error

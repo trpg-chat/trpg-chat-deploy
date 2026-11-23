@@ -1,0 +1,18 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+spec:
+  template:
+    spec:
+      containers:
+        - name: backend
+          env:
+            - name: PUBLIC_URL
+              value: https://test.trpg-chat.guyuemochen.tech
+            - name: SPRING_MAIL_HOST
+              value: mailpit
+            - name: SPRING_MAIL_PORT
+              value: "1025"
+            - name: MAIL_FROM
+              value: accounts@trpg.test
