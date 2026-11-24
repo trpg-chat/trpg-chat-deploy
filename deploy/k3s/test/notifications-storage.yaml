@@ -1,0 +1,19 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notifications
+spec:
+  template:
+    spec:
+      containers:
+        - name: notifications
+          env:
+            - name: DATABASE_URL
+              value: jdbc:postgresql://postgres:5432/trpg
+            - name: DATABASE_USER
+              value: trpg
+            - name: DATABASE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: trpg-chat-test-storage
+                  key: DATABASE_PASSWORD

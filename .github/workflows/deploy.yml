@@ -34,9 +34,17 @@ jobs:
           token: ${{ secrets.SOURCE_READ_TOKEN }}
           persist-credentials: false
           submodules: true
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: trpg-chat/trpg-chat-notifications
+          ref: 6f82beed7e8fb9a2fdd218c79b2eb30cb5ef92d6
+          path: notifications
+          token: ${{ secrets.SOURCE_READ_TOKEN }}
+          persist-credentials: false
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
       - name: Build and publish images
         env:
+          BUILD_NOTIFICATIONS: "true"
           GHCR_TOKEN: ${{ github.token }}
           DESKTOP_DOWNLOAD_URL: ${{ vars.DESKTOP_DOWNLOAD_URL }}
           DESKTOP_RELEASE_BASE_URL: ${{ vars.DESKTOP_RELEASE_BASE_URL }}
@@ -67,6 +75,9 @@ jobs:
           done
           status=$(curl --silent --show-error --retry 3 --max-time 15 -w '%{http_code}' -o /dev/null \
             -H 'Accept: text/event-stream' 'https://trpg-chat.guyuemochen.tech/events?channelId=1')
+          test "$status" = 401
+          status=$(curl --silent --show-error --retry 3 --max-time 15 -w '%{http_code}' -o /dev/null \
+            'https://trpg-chat.guyuemochen.tech/api/notifications')
           test "$status" = 401
           status=$(curl --silent --show-error --http1.1 --retry 3 --max-time 15 -w '%{http_code}' -o /dev/null \
             -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' \

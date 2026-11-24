@@ -7,4 +7,6 @@ patches:
   - path: backend-storage.yaml
     target:
       kind: Deployment
-      name: backend|realtime
+      name: backend|realtime|realtime-secondary
+  - path: notifications-storage.yaml
+  - path: production-routing.yaml

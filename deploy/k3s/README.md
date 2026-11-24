@@ -6,7 +6,7 @@
 | 运营后台 | https://dashboard.trpg-chat.guyuemochen.tech/ |
 | 桌面端下载 | https://trpg-chat.guyuemochen.tech/download/ |
 
-本仓库的 `dev` 通过发布 Pull Request 合入 `main` 后，**Deploy to k3s** 构建 HTTP API、实时服务和两个前端镜像，推送到 GHCR，再通过 SSH 更新 k3s。API 先滚动更新并完成数据库迁移，之后依次更新实时服务和前端，最终检查公网域名、SSE 和下载页。需要重新部署当前生产版本时，也可在 Actions 页从 `main` 手动运行。
+本仓库的 `dev` 通过发布 Pull Request 合入 `main` 后，**Deploy to k3s** 构建 HTTP API、实时服务、通知服务和两个前端镜像，推送到 GHCR，再通过 SSH 更新 k3s。API 先滚动更新并完成数据库迁移，之后依次更新实时分片、通知服务和前端，最终检查公网域名、SSE、通知接口和下载页。需要重新部署当前生产版本时，也可在 Actions 页从 `main` 手动运行。
 
 两个域名解析到 k3s 的 `worker` 节点。该节点的宿主机 Nginx 终止 HTTPS，并以 ClusterIP 将请求转给集群中的聊天端及后台。前端 Nginx 将 `/api/` 转给 `backend`，将 SSE `/events` 转给独立的 `realtime`，并为仍在运行的旧客户端保留 `/ws`。SSE 禁用响应缓冲。`realtime` 默认运行两个副本，可在 `deploy/k3s/workloads.yaml` 单独调整其副本数。
 
@@ -104,10 +104,10 @@ bash deploy/k3s/apply-test.sh trpg-chat-test.yaml
 
 在测试覆盖层声明新的 `realtime-<分片 ID>` Deployment 和同名 Service，设置该 Deployment 的 `REALTIME_POOL` 和首选节点，并将分片 ID 加入后端的 `REALTIME_POOLS`。需要扩容时，在该覆盖层调整目标 Deployment 的副本数。新增副本会通过 Redis 定期报告所在节点、活跃连接数和 `REALTIME_CONNECTION_TARGET`。测试的初始目标是每副本 200 条 SSE 连接。按压测结果调整目标，Dashboard 会显示每个分片的合计估算余量。这个目标用于容量规划。
 
-默认分片在测试及生产都保留原有 Service 名称。分片 Service 暂无可用端点时，入口会回退到默认实时服务。生产覆盖层默认只启用默认分片。
+默认分片在测试及生产都保留原有 Service 名称。分片 Service 暂无可用端点时，入口会回退到默认实时服务。正式站启用同一组分片，新建服务器从默认分片开始。
 
 ### 测试环境的通知中心
 
 私有通知服务使用独立的 Deployment 和镜像。测试构建从 notifications 仓库的 `dev` 取源码，后端先执行数据库迁移，再上线通知服务和聊天前端。聊天站点通过同源 `/api/notifications` 读取收件箱。账号 SSE 提醒客户端刷新，客户端回到前台和定时刷新时也会补读。
 
-第一版支持全服公告和跑团邀请。Dashboard 继续在「全服通知」发布或撤回公告，跑团管理继续处理邀请。通知服务保存个人已读状态。生产构建默认关闭通知中心。
+通知中心支持全服公告和跑团邀请。Dashboard 继续在「全服通知」发布或撤回公告，跑团管理继续处理邀请。通知服务保存个人已读状态。生产构建使用发布工作流中固定的通知服务提交，连接正式站的 PostgreSQL schema。

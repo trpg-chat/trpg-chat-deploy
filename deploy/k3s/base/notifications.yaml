@@ -48,16 +48,6 @@ spec:
               memory: 160Mi
             limits:
               memory: 384Mi
-          env:
-            - name: DATABASE_URL
-              value: jdbc:postgresql://postgres:5432/trpg
-            - name: DATABASE_USER
-              value: trpg
-            - name: DATABASE_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: trpg-chat-test-storage
-                  key: DATABASE_PASSWORD
           startupProbe:
             httpGet:
               path: /actuator/health

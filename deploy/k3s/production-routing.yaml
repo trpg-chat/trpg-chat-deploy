@@ -1,0 +1,25 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+spec:
+  template:
+    spec:
+      containers:
+        - name: backend
+          env:
+            - name: REALTIME_POOLS
+              value: default,secondary
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: chat
+spec:
+  template:
+    spec:
+      containers:
+        - name: chat
+          env:
+            - name: TRPG_NOTIFICATIONS_HOST
+              value: notifications.trpg-chat.svc.cluster.local

@@ -16,7 +16,7 @@ printf '%s\n' "$K3S_KNOWN_HOSTS" > "$work/known_hosts"
 cp -R deploy/k3s "$work/manifests"
 
 printf 'images:\n' >> "$work/manifests/kustomization.yaml"
-for service in backend realtime chat admin; do
+for service in backend realtime notifications chat admin; do
   digest=$(jq -er '."containerimage.digest" | select(test("^sha256:[a-f0-9]{64}$"))' "$RUNNER_TEMP/trpg-$service.json")
   printf '  - name: %s\n    newName: %s-%s\n    digest: %s\n' \
     "trpg-$service" "$IMAGE_NAMESPACE" "$service" "$digest" >> "$work/manifests/kustomization.yaml"
@@ -52,10 +52,13 @@ if ! remote "$work/deployment.yaml" 'set -eu
   manifest=$(mktemp)
   trap "rm -f -- \"\$manifest\"" EXIT
   cat > "$manifest"
-  kubectl --namespace=trpg-chat apply -f "$manifest" --selector="trpg-chat/rollout!=frontend,trpg-chat/rollout!=realtime"
+  kubectl --namespace=trpg-chat apply --dry-run=server -f "$manifest" >/dev/null
+  kubectl --namespace=trpg-chat apply -f "$manifest" --selector="!trpg-chat/rollout"
   kubectl --namespace=trpg-chat rollout status deployment/backend --timeout=5m
   kubectl --namespace=trpg-chat apply -f "$manifest" --selector="trpg-chat/rollout=realtime"
-  kubectl --namespace=trpg-chat rollout status deployment/realtime --timeout=5m
+  kubectl --namespace=trpg-chat rollout status deployment --selector="trpg-chat/rollout=realtime" --timeout=5m
+  kubectl --namespace=trpg-chat apply -f "$manifest" --selector="trpg-chat/rollout=notifications"
+  kubectl --namespace=trpg-chat rollout status deployment/notifications --timeout=5m
   kubectl --namespace=trpg-chat apply -f "$manifest" --selector="trpg-chat/rollout=frontend"
   for service in chat admin; do
     kubectl --namespace=trpg-chat rollout status "deployment/$service" --timeout=5m || exit
