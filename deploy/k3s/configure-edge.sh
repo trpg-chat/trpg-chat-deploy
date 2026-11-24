@@ -1,11 +1,24 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+namespace=trpg-chat
+chat_host=trpg-chat.guyuemochen.tech
+if [[ "${1:-}" == --test ]]; then
+  namespace=trpg-chat-test
+  chat_host=test.trpg-chat.guyuemochen.tech
+  shift
+fi
+if [[ $# -gt 1 || "${1:-}" == -* ]]; then
+  echo "Usage: $0 [--test] [acme-email]" >&2
+  exit 2
+fi
+admin_host=dashboard.$chat_host
+connection_var=${namespace//-/_}_connection
 email_args=()
 if [[ -n "${1:-}" ]]; then email_args=(--email "$1"); fi
 here=$(cd -- "$(dirname -- "$0")" && pwd)
-chat_ip=$(kubectl -n trpg-chat get service chat -o jsonpath='{.spec.clusterIP}')
-admin_ip=$(kubectl -n trpg-chat get service admin -o jsonpath='{.spec.clusterIP}')
+chat_ip=$(kubectl -n "$namespace" get service chat -o jsonpath='{.spec.clusterIP}')
+admin_ip=$(kubectl -n "$namespace" get service admin -o jsonpath='{.spec.clusterIP}')
 for ip in "$chat_ip" "$admin_ip"; do
   if [[ ! "$ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     echo 'Expected an IPv4 ClusterIP in each Service.' >&2
@@ -15,27 +28,27 @@ done
 
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
-site=/etc/nginx/sites-enabled/trpg-chat.conf
-webroot=/var/www/trpg-chat-acme
-cert=/etc/letsencrypt/live/trpg-chat
+site=/etc/nginx/sites-enabled/$namespace.conf
+webroot=/var/www/$namespace-acme
+cert=/etc/letsencrypt/live/$namespace
 mkdir -p "$webroot"
-cat > "$work/http.conf" <<'NGINX'
-map $http_upgrade $trpg_chat_connection {
+cat > "$work/http.conf" <<NGINX
+map \$http_upgrade \$$connection_var {
     default upgrade;
     '' close;
 }
 
 server {
     listen 80;
-    server_name trpg-chat.guyuemochen.tech dashboard.trpg-chat.guyuemochen.tech;
+    server_name $chat_host $admin_host;
 
     location /.well-known/acme-challenge/ {
-        root /var/www/trpg-chat-acme;
-        try_files $uri =404;
+        root $webroot;
+        try_files \$uri =404;
     }
 
     location / {
-        return 308 https://$host$request_uri;
+        return 308 https://\$host\$request_uri;
     }
 }
 NGINX
@@ -56,18 +69,23 @@ load_site() {
 if [[ ! -s "$cert/fullchain.pem" || ! -s "$cert/privkey.pem" ]]; then
   load_site "$work/http.conf"
   certbot certonly --non-interactive --agree-tos ${email_args[@]+"${email_args[@]}"} --webroot -w "$webroot" \
-    --cert-name trpg-chat -d trpg-chat.guyuemochen.tech -d dashboard.trpg-chat.guyuemochen.tech
+    --cert-name "$namespace" -d "$chat_host" -d "$admin_host"
 fi
 
 cp "$work/http.conf" "$work/site.conf"
-sed -e 's/__HOST__/trpg-chat.guyuemochen.tech/g' -e "s/__UPSTREAM__/$chat_ip/g" "$here/edge-nginx.conf" >> "$work/site.conf"
-sed -e 's/__HOST__/dashboard.trpg-chat.guyuemochen.tech/g' -e "s/__UPSTREAM__/$admin_ip/g" "$here/edge-nginx.conf" >> "$work/site.conf"
+append_https() {
+  sed -e "s/__HOST__/$1/g" -e "s/__UPSTREAM__/$2/g" \
+    -e "s|__CERT_DIR__|$cert|g" -e "s/__CONNECTION__/$connection_var/g" \
+    "$here/edge-nginx.conf" >> "$work/site.conf"
+}
+append_https "$chat_host" "$chat_ip"
+append_https "$admin_host" "$admin_ip"
 load_site "$work/site.conf"
 
 mkdir -p /etc/letsencrypt/renewal-hooks/deploy
-cat > "$work/reload-nginx" <<'HOOK'
+cat > "$work/reload-nginx" <<HOOK
 #!/bin/sh
-[ "${RENEWED_LINEAGE##*/}" = trpg-chat ] || exit 0
+[ "\${RENEWED_LINEAGE##*/}" = "$namespace" ] || exit 0
 systemctl reload nginx
 HOOK
-install -m 755 "$work/reload-nginx" /etc/letsencrypt/renewal-hooks/deploy/trpg-chat-reload-nginx
+install -m 755 "$work/reload-nginx" "/etc/letsencrypt/renewal-hooks/deploy/$namespace-reload-nginx"

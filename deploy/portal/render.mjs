@@ -35,7 +35,7 @@ const platforms = [
 const rows = platforms.map(([id, title, description, label, url]) => `
       <section class="release" aria-labelledby="${id}">
         <div><h2 id="${id}">${title}</h2><p>${description}</p></div>
-        ${url ? `<a class="download" href="${escapeAttribute(url)}" rel="noreferrer">${label}</a>` : '<p>暂未发布</p>'}
+        ${url ? `<a class="download" href="${escapeAttribute(url)}" aria-label="${label}（${title}）" rel="noreferrer">${label}</a>` : '<p>暂未发布</p>'}
       </section>`).join('')
 const note = base === privateBase || (!base && !configuredMac)
   ? '<p class="instructions">下载需要登录有对应仓库访问权限的 GitHub 账号。</p>'

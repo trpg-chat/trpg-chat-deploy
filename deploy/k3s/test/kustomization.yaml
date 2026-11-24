@@ -1,0 +1,37 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: trpg-chat-test
+resources:
+  - ../base
+  - postgres.yaml
+  - redis.yaml
+  - mailpit.yaml
+  - network.yaml
+replicas:
+  - name: realtime
+    count: 1
+patches:
+  - path: app-storage.yaml
+    target:
+      kind: Deployment
+      name: backend|realtime|realtime-secondary
+  - path: backend.yaml
+  - path: realtime-default.yaml
+  - path: chat-notifications.yaml
+  - path: notifications-storage.yaml
+replacements:
+  # Nginx's asynchronous resolver needs the upstream Service FQDNs.
+  - source:
+      kind: Service
+      name: backend
+      fieldPath: metadata.namespace
+    targets:
+      - select:
+          kind: Deployment
+          name: chat|admin
+        fieldPaths:
+          - spec.template.spec.containers.*.env.[name=TRPG_BACKEND_HOST].value
+          - spec.template.spec.containers.*.env.[name=TRPG_REALTIME_HOST].value
+        options:
+          delimiter: "."
+          index: 1

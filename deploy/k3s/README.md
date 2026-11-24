@@ -6,7 +6,7 @@
 | 运营后台 | https://dashboard.trpg-chat.guyuemochen.tech/ |
 | 桌面端下载 | https://trpg-chat.guyuemochen.tech/download/ |
 
-本仓库的 `dev` 通过发布 Pull Request 合入 `main` 后，**Deploy to k3s** 构建 HTTP API、实时服务和两个前端镜像，推送到 GHCR，再通过 SSH 更新 k3s。先等待 API 和实时服务的滚动更新就绪，再更新前端，最终检查公网域名、SSE 和下载页。需要重新部署当前生产版本时，也可在 Actions 页从 `main` 手动运行。
+本仓库的 `dev` 通过发布 Pull Request 合入 `main` 后，**Deploy to k3s** 构建 HTTP API、实时服务、通知服务和两个前端镜像，推送到 GHCR，再通过 SSH 更新 k3s。API 先滚动更新并完成数据库迁移，之后依次更新实时分片、通知服务和前端，最终检查公网域名、SSE、通知接口和下载页。需要重新部署当前生产版本时，也可在 Actions 页从 `main` 手动运行。
 
 两个域名解析到 k3s 的 `worker` 节点。该节点的宿主机 Nginx 终止 HTTPS，并以 ClusterIP 将请求转给集群中的聊天端及后台。前端 Nginx 将 `/api/` 转给 `backend`，将 SSE `/events` 转给独立的 `realtime`，并为仍在运行的旧客户端保留 `/ws`。SSE 禁用响应缓冲。`realtime` 默认运行两个副本，可在 `deploy/k3s/workloads.yaml` 单独调整其副本数。
 
@@ -54,6 +54,8 @@ bash configure-edge.sh your-acme-email@example.com
 
 脚本用 Certbot 的 webroot 模式申请两个域名共用的证书，并添加独立的 Nginx 配置。已有 Certbot 账号时可以省略邮箱。证书续期由现有 `certbot.timer` 执行，续期成功后会重载 Nginx。若重新创建了聊天端或后台 Service，重新运行脚本同步新的 ClusterIP。
 
+首次发布跑团频道时，用该发布版本的入口模板重新运行此脚本，以启用跑团资料的 8 MiB 单文件上传。开始配置角色和频道权限前，确认 API 和实时服务均完成更新。启用频道权限规则后，回滚也要使用支持该规则的 API 和实时服务版本。
+
 ## 配置 GitHub Actions
 
 在部署仓库创建 `production` Environment，配置以下 Secret 和变量：
@@ -80,3 +82,32 @@ bash configure-edge.sh your-acme-email@example.com
 面向访客公开下载使用 `public-release`。`desktop-release` Environment 中的 `DESKTOP_RELEASE_REPOSITORY` 使用 `trpg-chat/trpg-chat-downloads`，`DESKTOP_RELEASE_TOKEN` 仅需该仓库的 `Contents: write` 权限。公开发布还需 `TAURI_SIGNING_PRIVATE_KEY` 和 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`，用于签署更新包。公开 Release 需包含三个平台的更新资产和 `latest.json`。发布新版本前先更新桌面端的项目版本。已有的旧客户端需先安装首个支持更新的公开版本。
 
 首次发布后将 `production` 的 `DESKTOP_RELEASE_BASE_URL` 设为 `https://github.com/OWNER/REPO/releases/latest/download`，其中 `OWNER/REPO` 是下载仓，然后运行一次网页部署。后续 Release 使用同一套资源名，门户会指向最新版本。私有 Release 需要登录有仓库访问权限的 GitHub 账号。当前 macOS 构建使用临时签名，尚未经过 Apple 公证。
+
+## 单副本测试站
+
+聊天端为 [测试聊天站](https://test.trpg-chat.guyuemochen.tech/)，运营后台为 [测试后台](https://dashboard.test.trpg-chat.guyuemochen.tech/)。`trpg-chat-test` 命名空间中，聊天端、后台、API、PostgreSQL、Redis 和 Mailpit 各运行一个副本。实时服务按分片部署，各分片初始运行一个副本。测试账号、消息和登录会话存入测试专用的 2 GiB 本地 PVC。Redis 在线状态和 Mailpit 邮件会随 Pod 重建清空。可在有集群权限的机器上运行 `kubectl -n trpg-chat-test port-forward deployment/mailpit 8025:8025`，再打开本机 8025 端口检查密码重置邮件。
+
+首次部署时，在有集群管理权限的 Linux 主机运行 `bash deploy/k3s/bootstrap-test.sh`。脚本创建命名空间与专用数据库、Redis、管理员凭据，并复制只读 GHCR 拉取凭据。测试管理员邮箱为 `admin@trpg-test.invalid`，初始密码从该命名空间的 `trpg-chat-config` Secret 的 `ADMIN_PASSWORD` 键获取。
+
+在部署仓的 Actions 中从 `dev` 手动运行 **Build k3s test site**。每次从聊天端、运营后台、API 和实时服务各自的 `dev` 构建，组件提交记录在运行摘要中。下载该次运行的 `trpg-chat-test` 构件并解压，在能访问集群的机器运行：
+
+```sh
+bash deploy/k3s/apply-test.sh trpg-chat-test.yaml
+```
+
+构件中的应用镜像按摘要固定。脚本等待数据服务及 API 就绪后，再更新实时服务和两个前端。首次部署时，将 `configure-edge.sh` 和 `edge-nginx.conf` 放在 worker 的同一目录，以 root 运行 `bash configure-edge.sh --test`，为两个测试域名配置 HTTPS。聊天端或后台 Service 重建并更换 ClusterIP 后，重新执行该命令。
+
+
+### 测试环境的实时分片
+
+服主在「服务器设置 → 实时分片」更改频道推送所在的分片。默认分片优先调度至 `kvm-worker`，分片 2 优先调度至 `kvm-main`。这两个首选节点使用软亲和性。实时服务收到分片变更后会关闭该跑团的频道连接，客户端重连到新分片并补拉历史。登录、消息写入、历史查询和账号级未读通知使用共享服务。测试环境的两个分片使用同一镜像摘要。
+
+在测试覆盖层声明新的 `realtime-<分片 ID>` Deployment 和同名 Service，设置该 Deployment 的 `REALTIME_POOL` 和首选节点，并将分片 ID 加入后端的 `REALTIME_POOLS`。需要扩容时，在该覆盖层调整目标 Deployment 的副本数。新增副本会通过 Redis 定期报告所在节点、活跃连接数和 `REALTIME_CONNECTION_TARGET`。测试的初始目标是每副本 200 条 SSE 连接。按压测结果调整目标，Dashboard 会显示每个分片的合计估算余量。这个目标用于容量规划。
+
+默认分片在测试及生产都保留原有 Service 名称。分片 Service 暂无可用端点时，入口会回退到默认实时服务。正式站启用同一组分片，新建服务器从默认分片开始。
+
+### 测试环境的通知中心
+
+私有通知服务使用独立的 Deployment 和镜像。测试构建从 notifications 仓库的 `dev` 取源码，后端先执行数据库迁移，再上线通知服务和聊天前端。聊天站点通过同源 `/api/notifications` 读取收件箱。账号 SSE 提醒客户端刷新，客户端回到前台和定时刷新时也会补读。
+
+通知中心支持全服公告和跑团邀请。Dashboard 继续在「全服通知」发布或撤回公告，跑团管理继续处理邀请。通知服务保存个人已读状态。生产构建使用发布工作流中固定的通知服务提交，连接正式站的 PostgreSQL schema。

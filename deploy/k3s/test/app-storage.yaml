@@ -1,0 +1,32 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+spec:
+  template:
+    spec:
+      containers:
+        - name: backend
+          resources:
+            requests:
+              cpu: 100m
+              memory: 192Mi
+            limits:
+              memory: 640Mi
+          env:
+            - name: DATABASE_URL
+              value: jdbc:postgresql://postgres:5432/trpg
+            - name: DATABASE_USER
+              value: trpg
+            - name: DATABASE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: trpg-chat-test-storage
+                  key: DATABASE_PASSWORD
+            - name: REDIS_HOST
+              value: redis
+            - name: SPRING_DATA_REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: trpg-chat-test-storage
+                  key: REDIS_PASSWORD
