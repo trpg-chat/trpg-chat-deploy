@@ -4,7 +4,9 @@ tmp=$(mktemp -d)
 net=$(docker network create "trpg-proxy-check-$$")
 created=()
 cleanup() {
-  if (( $? != 0 )) && [[ -n ${proxy:-} ]]; then docker logs "$proxy" >&2; fi
+  if (( $? != 0 )); then
+    for container in "${created[@]}"; do docker logs "$container" >&2; done
+  fi
   if (("${#created[@]}")); then docker rm -f "${created[@]}" >/dev/null; fi
   docker network rm "$net" >/dev/null
   rm -f "$tmp"/*.conf
@@ -23,6 +25,9 @@ server {
         add_header X-Realtime-Pool $pool;
         return 204;
     }
+    location / {
+        return 200 "backend $request_method $request_uri";
+    }
 }
 CONF
 for component in backend realtime realtime-secondary notifications; do
@@ -32,16 +37,20 @@ for component in backend realtime realtime-secondary notifications; do
   created+=("$(docker run -d --network "$net" --network-alias "$component.trpg-chat-test.svc.cluster.local" \
     -v "$tmp/$component.conf:/etc/nginx/conf.d/default.conf:ro" nginx:alpine)")
 done
-created+=("$(docker run -d --network "$net" -p 127.0.0.1::80 \
-    -e NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1 \
-    -e 'NGINX_ENVSUBST_FILTER=^(NGINX_LOCAL_RESOLVERS|TRPG_UPSTREAM_SCHEME|TRPG_BACKEND_HOST|TRPG_REALTIME_HOST|TRPG_NOTIFICATIONS_HOST)$' \
-    -e TRPG_UPSTREAM_SCHEME=http -e TRPG_BACKEND_HOST=backend.trpg-chat-test.svc.cluster.local \
-    -e TRPG_NOTIFICATIONS_HOST=notifications.trpg-chat-test.svc.cluster.local \
-    -e TRPG_REALTIME_HOST=realtime.trpg-chat-test.svc.cluster.local \
-    -v "$PWD/deploy/nginx.conf:/etc/nginx/templates/default.conf.template:ro" nginx:alpine)")
+for config in nginx.conf admin-nginx.conf; do
+  created+=("$(docker run -d --network "$net" -p 127.0.0.1::80 \
+      -e NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1 \
+      -e 'NGINX_ENVSUBST_FILTER=^(NGINX_LOCAL_RESOLVERS|TRPG_UPSTREAM_SCHEME|TRPG_BACKEND_HOST|TRPG_REALTIME_HOST|TRPG_NOTIFICATIONS_HOST)$' \
+      -e TRPG_UPSTREAM_SCHEME=http -e TRPG_BACKEND_HOST=backend.trpg-chat-test.svc.cluster.local \
+      -e TRPG_NOTIFICATIONS_HOST=notifications.trpg-chat-test.svc.cluster.local \
+      -e TRPG_REALTIME_HOST=realtime.trpg-chat-test.svc.cluster.local \
+      -v "$PWD/deploy/$config:/etc/nginx/templates/default.conf.template:ro" nginx:alpine)")
+done
 proxy=${created[4]}
 url="http://$(docker port "$proxy" 80)"
+admin_url="http://$(docker port "${created[5]}" 80)"
 request() { curl --retry 3 --retry-delay 1 --retry-connrefused --max-time 12 -fsS "$url$1"; }
+status() { curl --path-as-is --max-time 12 -sS -o /dev/null -w '%{http_code}' "$@"; }
 docker exec "$proxy" nginx -t
 [[ $(request '/events?channelId=42') == 'realtime-secondary 42:' ]]
 [[ $(request '/events?channelId=42&scope=unread') == 'realtime 42:unread' ]]
@@ -52,3 +61,22 @@ docker exec "$proxy" nginx -t
 docker stop "${created[2]}" >/dev/null
 [[ $(request '/events?channelId=42') == 'realtime 42:' ]]
 echo 'Nginx placement, account scope, internal lookup, and fallback passed'
+
+docker exec "${created[5]}" nginx -t
+[[ $(request '/api/servers') == 'backend GET /api/servers' ]]
+[[ $(request '/api/announcements/deployment-ready?version=0.2.0') == 'backend GET /api/announcements/deployment-ready?version=0.2.0' ]]
+for path in /api/admin /api/admin/ /api/admin/users /api/admin%3Btag/users; do
+  [[ $(status "$url$path") == 404 ]]
+done
+[[ $(status -X PATCH "$url/api/admin/users/1") == 404 ]]
+
+[[ $(status "$admin_url/") == 200 ]]
+[[ $(curl --max-time 12 -fsS "$admin_url/api/admin/users?q=a;b") == 'backend GET /api/admin/users?q=a;b' ]]
+[[ $(curl --max-time 12 -fsS "$admin_url/api/auth/me") == 'backend GET /api/auth/me' ]]
+for action in login logout; do
+  [[ $(curl --max-time 12 -fsS -X POST "$admin_url/api/auth/$action") == "backend POST /api/auth/$action" ]]
+done
+for path in /api /api/servers /api/notifications /api/auth/register /api/auth/forgot /api/auth/reset /api/auth/me/extra /events /ws /__realtime_route; do
+  [[ $(status "$admin_url$path") == 404 ]]
+done
+echo 'Chat and admin API routing passed'

@@ -23,5 +23,5 @@ docker buildx build --push --platform linux/amd64 --label "$source_label" \
   --build-arg DESKTOP_DOWNLOAD_URL --build-arg DESKTOP_RELEASE_BASE_URL .
 docker buildx build --push --platform linux/amd64 --label "$source_label" \
   --tag "$image_namespace-admin:${IMAGE_TAG:-$GITHUB_SHA}" --metadata-file "$RUNNER_TEMP/trpg-admin.json" \
-  --file deploy/frontend.Dockerfile --target runtime --build-arg APP=admin \
+  --file deploy/frontend.Dockerfile --target admin --build-arg APP=admin \
   --build-arg "VITE_CHAT_URL=$CHAT_URL" .
