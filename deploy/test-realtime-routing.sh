@@ -76,7 +76,7 @@ done
 for action in login logout; do
   [[ $(curl --max-time 12 -fsS -X POST "$admin_url/api/auth/$action") == "backend POST /api/auth/$action" ]]
 done
-for path in /api /api/servers /api/notifications /api/auth/register /api/auth/forgot /api/auth/reset /api/auth/me/extra /events /ws /__realtime_route; do
+for path in /api /api/servers /api/notifications /api/auth/register /api/auth/forgot /api/auth/reset /api/auth/me/extra /events /ws /__realtime_route /internal/realtime-route; do
   [[ $(status "$admin_url$path") == 404 ]]
 done
 echo 'Chat and admin API routing passed'
