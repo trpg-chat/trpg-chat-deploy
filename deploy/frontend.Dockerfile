@@ -16,7 +16,6 @@ ENV TRPG_UPSTREAM_SCHEME=http
 ENV TRPG_BACKEND_HOST=backend
 ENV TRPG_REALTIME_HOST=backend
 ENV TRPG_NOTIFICATIONS_HOST=backend
-COPY deploy/nginx.conf /etc/nginx/templates/default.conf.template
 COPY --from=build /app/dist /usr/share/nginx/html
 
 FROM node:22-alpine AS portal
@@ -27,4 +26,8 @@ COPY deploy/portal/ ./
 RUN node render.mjs
 
 FROM runtime AS chat
+COPY deploy/nginx.conf /etc/nginx/templates/default.conf.template
 COPY --from=portal /portal/dist/ /usr/share/nginx/html/download/
+
+FROM runtime AS admin
+COPY deploy/admin-nginx.conf /etc/nginx/templates/default.conf.template

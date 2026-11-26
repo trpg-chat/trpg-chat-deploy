@@ -56,6 +56,38 @@ bash configure-edge.sh your-acme-email@example.com
 
 首次发布跑团频道时，用该发布版本的入口模板重新运行此脚本，以启用跑团资料的 8 MiB 单文件上传。开始配置角色和频道权限前，确认 API 和实时服务均完成更新。启用频道权限规则后，回滚也要使用支持该规则的 API 和实时服务版本。
 
+## 生产日志归档
+
+日志归档随部署仓发布，在集群管理员的 kubeconfig 下，从已发布的部署仓版本安装或更新：
+
+```sh
+kubectl apply -k deploy/k3s/logging
+kubectl -n trpg-chat-logs rollout status deploy/loki --timeout=5m
+kubectl -n trpg-chat-logs rollout status daemonset/fluent-bit --timeout=5m
+```
+
+Fluent Bit 在各节点读取 `trpg-chat` 的 HTTP 后端、实时分片和通知服务的容器日志。各节点保留读取位置和最多 256 MiB 待发送数据。Loki 在 `kvm-main` 的本地 PVC 上保留 7 天日志，应用 Pod 替换后仍可查询。PVC 依赖该节点的磁盘，`local-path` 的 15 GiB 申请值没有磁盘配额效力。节点或卷丢失会影响归档可用性和历史数据。Loki 只配置了集群内 Service，入站策略仅允许采集 Pod 访问。
+
+用户报错时，记录发生时间，以及浏览器开发者工具 → 网络 → 对应 HTTP 响应里的 `X-Request-ID`。HTTP 后端每次生成一个新 ID，访问日志记录方法、路由模板、状态码和耗时。未处理异常使用同一 ID 记录异常类型和代码位置。
+
+在有权限的终端打开仅本机可访问的查询连接：
+
+```sh
+kubectl -n trpg-chat-logs port-forward --address localhost svc/loki 3100:3100
+```
+
+在另一终端替换实际的请求 ID，按故障时间调整查询的时间范围：
+
+```sh
+request_id='替换成响应头里的 UUID'
+curl --fail --silent --show-error --get http://127.0.0.1:3100/loki/api/v1/query_range \
+  --data-urlencode "query={namespace=\"trpg-chat\",pod=~\"backend-.*\"} |= \"request_id=${request_id}\"" \
+  --data-urlencode 'since=2h' \
+  --data-urlencode 'limit=100' | jq -r '.data.result[].values[][1]'
+```
+
+发布后可打开未登录的 `/api/auth/me`，用响应头中的 ID 运行同一查询，确认能查到状态码为 401 的记录。流式发送有延迟，首次查询为空时可等待几秒重试。
+
 ## 配置 GitHub Actions
 
 在部署仓库创建 `production` Environment，配置以下 Secret 和变量：

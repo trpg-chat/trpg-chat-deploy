@@ -93,21 +93,18 @@ services:
     build:
       context: .
       dockerfile: deploy/frontend.Dockerfile
-      target: runtime
+      target: admin
       args:
         APP: admin
         VITE_CHAT_URL: ${VITE_CHAT_URL:-http://localhost:${CHAT_PORT:-4173}}
     environment:
       TRPG_UPSTREAM_SCHEME: ${ADMIN_UPSTREAM_SCHEME:-http}
-      TRPG_REALTIME_HOST: realtime
     ports:
       - "127.0.0.1:${ADMIN_PORT:-4174}:80"
     depends_on:
       backend:
         condition: service_healthy
         restart: true
-      realtime:
-        condition: service_healthy
   mailpit:
     image: axllent/mailpit:v1
     ports:

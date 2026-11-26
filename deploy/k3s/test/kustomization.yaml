@@ -31,6 +31,13 @@ replacements:
           name: chat|admin
         fieldPaths:
           - spec.template.spec.containers.*.env.[name=TRPG_BACKEND_HOST].value
+        options:
+          delimiter: "."
+          index: 1
+      - select:
+          kind: Deployment
+          name: chat
+        fieldPaths:
           - spec.template.spec.containers.*.env.[name=TRPG_REALTIME_HOST].value
         options:
           delimiter: "."

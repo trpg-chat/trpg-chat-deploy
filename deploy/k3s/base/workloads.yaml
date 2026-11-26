@@ -181,8 +181,6 @@ spec:
               value: https
             - name: TRPG_BACKEND_HOST
               value: backend.trpg-chat.svc.cluster.local
-            - name: TRPG_REALTIME_HOST
-              value: realtime.trpg-chat.svc.cluster.local
           readinessProbe:
             httpGet:
               path: /
