@@ -43,4 +43,4 @@ psql --dbname=app --single-transaction --set=ON_ERROR_STOP=1 \
 
 核对新旧表的行数，包括 `users`、`servers`、`messages` 和 `flyway_schema_history`。Redis 的旧限流计数和在线状态会自然过期，切换后由现有 Redis 集群重新维护。
 
-创建 `trpg-chat-storage` 后，合并发布 PR，让 GitHub Actions 发布新后端。验证后台管理员登录、聊天数据及 Redis 健康检查。验证成功后可停止旧 `postgres`、`redis` 工作负载，并移除旧 Service 和 NetworkPolicy。先保留旧 PVC 和备份。若切换失败且新库尚无业务写入，可回滚后端工作负载连接旧库。新库已接收写入时，回滚前须先迁回新增数据。
+创建 `trpg-chat-storage` 后，合并发布 PR，在发布机运行生产发布命令更新后端。验证后台管理员登录、聊天数据及 Redis 健康检查。验证成功后可停止旧 `postgres`、`redis` 工作负载，并移除旧 Service 和 NetworkPolicy。先保留旧 PVC 和备份。若切换失败且新库尚无业务写入，可回滚后端工作负载连接旧库。新库已接收写入时，回滚前须先迁回新增数据。
