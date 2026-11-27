@@ -6,7 +6,7 @@
 | 运营后台 | https://dashboard.trpg-chat.guyuemochen.tech/ |
 | 桌面端下载 | https://trpg-chat.guyuemochen.tech/download/ |
 
-本仓库的 `dev` 通过发布 Pull Request 合入 `main` 后，**Deploy to k3s** 构建 HTTP API、实时服务、通知服务和两个前端镜像，推送到 GHCR，再通过 SSH 更新 k3s。API 先滚动更新并完成数据库迁移，之后依次更新实时分片、通知服务和前端，最终检查公网域名、SSE、通知接口和下载页。需要重新部署当前生产版本时，也可在 Actions 页从 `main` 手动运行。
+部署仓发布 PR 合入 `main` 后，在指定发布机运行 `bash deploy/local-release.sh production <PR编号>`。脚本核对 PR 的合并提交与当前 main，检查维护公告，按固定版本构建五个镜像并推送 GHCR。API、实时分片、通知和前端依次滚动就绪后，脚本检查公网入口。重复运行相同命令可重新部署当前版本。
 
 两个域名解析到 k3s 的 `worker` 节点。该节点的宿主机 Nginx 终止 HTTPS，并以 ClusterIP 将请求转给集群中的聊天端及后台。前端 Nginx 将 `/api/` 转给 `backend`，将 SSE `/events` 转给独立的 `realtime`，并为仍在运行的旧客户端保留 `/ws`。SSE 禁用响应缓冲。`realtime` 默认运行两个副本，可在 `deploy/k3s/workloads.yaml` 单独调整其副本数。
 
@@ -14,7 +14,7 @@
 
 ## 需要中断时的发布
 
-常规更新保留 PostgreSQL 登录会话，客户端会在实时连接切换时重连并补读。发布时检查数据库迁移与新旧代码的兼容性。变更确实需要停服、暂停写入或中断用户操作时，由平台管理员先在运营后台的「全服通知」填写影响、时间及对应版本，再在发布 PR 添加 `maintenance:<版本>` 标签。手动部署同类变更时填写 `maintenance_version`。部署在应用清单前检查对应公告已展示至少 1 分钟且仍有效至少 15 分钟。公告功能需先随兼容的正常版本上线，更新后的聊天客户端才可以接收全服通知。
+常规更新保留 PostgreSQL 登录会话，客户端会在实时连接切换时重连并补读。发布时检查数据库迁移与新旧代码的兼容性。变更确实需要停服、暂停写入或中断用户操作时，由平台管理员先在运营后台的「全服通知」填写影响、时间及对应版本，再在发布 PR 添加 `maintenance:<版本>` 标签。部署在应用清单前检查对应公告已展示至少 1 分钟且仍有效至少 15 分钟。公告功能需先随兼容的正常版本上线，更新后的聊天客户端才可以接收全服通知。
 
 ## 首次配置集群
 
@@ -33,16 +33,16 @@ kubectl -n trpg-chat create secret generic trpg-chat-config \
   --from-env-file=/path/to/trpg-chat-runtime.env
 ```
 
-发布前，在现有 `app` 数据库创建 `trpg_chat` schema 和专用登录角色，并配置 `trpg-chat-storage`。部署工作流会先确认这个 Secret 存在，再更新生产 Pod。已有独立数据库的生产环境按[共享存储切换说明](migrate-storage.md)保留数据并切换。
+发布前，在现有 `app` 数据库创建 `trpg_chat` schema 和专用登录角色，并配置 `trpg-chat-storage`。部署脚本会先确认这个 Secret 存在，再更新生产 Pod。已有独立数据库的生产环境按[共享存储切换说明](migrate-storage.md)保留数据并切换。
 
-为部署账号预建镜像拉取 Secret。GitHub Actions 会用 `GHCR_READ_TOKEN` 和 `GHCR_READ_USER` 更新该 Secret。已有正确配置时也可沿用集群中的 Secret：
+为部署账号预建镜像拉取 Secret。发布脚本会用 `GHCR_READ_TOKEN` 和 `GHCR_READ_USER` 更新该 Secret。已有正确配置时也可沿用集群中的 Secret：
 
 ```sh
 kubectl -n trpg-chat create secret docker-registry ghcr-pull \
   --docker-server=ghcr.io --docker-username=placeholder --docker-password=placeholder
 ```
 
-为 Actions 准备专用 SSH 账号，将 SSH 公钥放入该账号的 `authorized_keys`。在该账号下配置 `kubectl`，让它通过 `github-deploy` ServiceAccount 访问同一集群。保持 kubeconfig 仅该账号可读，凭据失效前更新。`rbac.yaml` 只授予部署 `trpg-chat` 所需的命名空间权限。可用 `kubectl auth can-i patch deployments -n trpg-chat` 检查账号能否部署。
+为发布机准备专用 SSH 账号，将 SSH 公钥放入该账号的 `authorized_keys`。在该账号下配置 `kubectl`，让它通过 `github-deploy` ServiceAccount 访问同一集群。保持 kubeconfig 仅该账号可读，凭据失效前更新。`rbac.yaml` 只授予部署 `trpg-chat` 所需的命名空间权限。可用 `kubectl auth can-i patch deployments -n trpg-chat` 检查账号能否部署。
 
 ## 首次配置公网入口
 
@@ -88,17 +88,16 @@ curl --fail --silent --show-error --get http://127.0.0.1:3100/loki/api/v1/query_
 
 发布后可打开未登录的 `/api/auth/me`，用响应头中的 ID 运行同一查询，确认能查到状态码为 401 的记录。流式发送有延迟，首次查询为空时可等待几秒重试。
 
-## 配置 GitHub Actions
+## 配置自有发布机
 
-在部署仓库创建 `production` Environment，配置以下 Secret 和变量：
+在同一台 Linux 或 macOS 主机、同一系统账号下发布生产版本，脚本通过 flock 串行化发布。安装 Bash、Git、GitHub CLI、Docker Buildx（支持 linux/amd64）、kubectl、jq、curl、OpenSSH 和 Python 3。为 git 配置私有仓读取权限，使用 gh 登录有权读取发布 PR 的账号，并用具有 write:packages 权限的账号执行 `docker login ghcr.io`。将下列配置作为环境变量提供给发布进程。SSH 私钥和 known_hosts 变量传入文件内容。
 
 | 类型 | 名称 | 值 |
 | --- | --- | --- |
-| Secret | `SOURCE_READ_TOKEN` | 对部署仓及五个私有子模块仓有 `Contents: read` 权限的 token，包含新 `trpg-chat-realtime` 仓。可放在仓库级供两个工作流共用。 |
 | Secret | `K3S_SSH_KEY` | 专用 SSH 账号的私钥。 |
 | Secret | `K3S_KNOWN_HOSTS` | 已核实指纹的服务器 `known_hosts` 记录。非默认端口使用 `[主机]:端口` 格式。 |
 | Secret | `GHCR_READ_TOKEN` | 具有 `read:packages` 权限、可读取本仓库 GHCR 包的 classic PAT。已有可用的 `ghcr-pull` Secret 时可以省略。 |
-| Variable | `K3S_HOST` | Actions runner 可访问的 SSH 主机。 |
+| Variable | `K3S_HOST` | 发布机可访问的 SSH 主机。 |
 | Variable | `K3S_USER` | 已配置集群权限的 SSH 账号。 |
 | Variable | `K3S_PORT` | SSH 端口。默认 `22`。 |
 | Variable | `GHCR_READ_USER` | `GHCR_READ_TOKEN` 所属的 GitHub 用户名。 |
@@ -113,7 +112,7 @@ curl --fail --silent --show-error --get http://127.0.0.1:3100/loki/api/v1/query_
 
 面向访客公开下载使用 `public-release`。`desktop-release` Environment 中的 `DESKTOP_RELEASE_REPOSITORY` 使用 `trpg-chat/trpg-chat-downloads`，`DESKTOP_RELEASE_TOKEN` 仅需该仓库的 `Contents: write` 权限。公开发布还需 `TAURI_SIGNING_PRIVATE_KEY` 和 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`，用于签署更新包。公开 Release 需包含三个平台的更新资产和 `latest.json`。发布新版本前先更新桌面端的项目版本。已有的旧客户端需先安装首个支持更新的公开版本。
 
-首次发布后将 `production` 的 `DESKTOP_RELEASE_BASE_URL` 设为 `https://github.com/OWNER/REPO/releases/latest/download`，其中 `OWNER/REPO` 是下载仓，然后运行一次网页部署。后续 Release 使用同一套资源名，门户会指向最新版本。私有 Release 需要登录有仓库访问权限的 GitHub 账号。当前 macOS 构建使用临时签名，尚未经过 Apple 公证。
+首次发布后将发布机的 `DESKTOP_RELEASE_BASE_URL` 设为 `https://github.com/OWNER/REPO/releases/latest/download`，其中 `OWNER/REPO` 是下载仓，然后运行一次网页部署。后续 Release 使用同一套资源名，门户会指向最新版本。私有 Release 需要登录有仓库访问权限的 GitHub 账号。当前 macOS 构建使用临时签名，尚未经过 Apple 公证。
 
 ## 单副本测试站
 
@@ -121,7 +120,7 @@ curl --fail --silent --show-error --get http://127.0.0.1:3100/loki/api/v1/query_
 
 首次部署时，在有集群管理权限的 Linux 主机运行 `bash deploy/k3s/bootstrap-test.sh`。脚本创建命名空间与专用数据库、Redis、管理员凭据，并复制只读 GHCR 拉取凭据。测试管理员邮箱为 `admin@trpg-test.invalid`，初始密码从该命名空间的 `trpg-chat-config` Secret 的 `ADMIN_PASSWORD` 键获取。
 
-在部署仓的 Actions 中从 `dev` 手动运行 **Build k3s test site**。每次从聊天端、运营后台、API 和实时服务各自的 `dev` 构建，组件提交记录在运行摘要中。下载该次运行的 `trpg-chat-test` 构件并解压，在能访问集群的机器运行：
+在已配置 Git 和 GHCR 凭据的构建机执行 `bash deploy/local-release.sh test trpg-chat-test.yaml`。脚本从部署仓和五个服务的 dev 构建，记录组件提交并生成固定镜像摘要的清单。在能访问测试集群的机器运行：
 
 ```sh
 bash deploy/k3s/apply-test.sh trpg-chat-test.yaml
@@ -142,4 +141,4 @@ bash deploy/k3s/apply-test.sh trpg-chat-test.yaml
 
 私有通知服务使用独立的 Deployment 和镜像。测试构建从 notifications 仓库的 `dev` 取源码，后端先执行数据库迁移，再上线通知服务和聊天前端。聊天站点通过同源 `/api/notifications` 读取收件箱。账号 SSE 提醒客户端刷新，客户端回到前台和定时刷新时也会补读。
 
-通知中心支持全服公告和跑团邀请。Dashboard 继续在「全服通知」发布或撤回公告，跑团管理继续处理邀请。通知服务保存个人已读状态。生产构建使用发布工作流中固定的通知服务提交，连接正式站的 PostgreSQL schema。
+通知中心支持全服公告和跑团邀请。Dashboard 继续在「全服通知」发布或撤回公告，跑团管理继续处理邀请。通知服务保存个人已读状态。生产构建使用发布脚本中固定的通知服务提交，连接正式站的 PostgreSQL schema。
