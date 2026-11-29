@@ -41,6 +41,7 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost:${CHAT_PORT:-4173}}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      TRPG_PROXY_HOSTS: chat,admin
       MAIL_FROM: ${MAIL_FROM:-no-reply@trpg.local}
       SPRING_MAIL_HOST: ${SPRING_MAIL_HOST:-mailpit}
       SPRING_MAIL_PORT: ${SPRING_MAIL_PORT:-1025}

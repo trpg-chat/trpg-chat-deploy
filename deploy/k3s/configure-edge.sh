@@ -14,6 +14,8 @@ if [[ $# -gt 1 || "${1:-}" == -* ]]; then
 fi
 admin_host=dashboard.$chat_host
 connection_var=${namespace//-/_}_connection
+login_client_ip_var=${namespace//-/_}_login_client_ip
+login_proxy_key_var=${namespace//-/_}_login_proxy_key
 email_args=()
 if [[ -n "${1:-}" ]]; then email_args=(--email "$1"); fi
 here=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -28,6 +30,26 @@ done
 
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
+
+proxy_key_state=$(kubectl -n "$namespace" get secret trpg-chat-config --ignore-not-found \
+  -o jsonpath='{.metadata.resourceVersion}:{.data.TRPG_PROXY_KEY}')
+proxy_key=$(printf '%s' "${proxy_key_state#*:}" | base64 -d)
+if [[ -n "$proxy_key_state" && -z "$proxy_key" ]]; then
+  proxy_key=$(openssl rand -hex 32)
+  encoded_key=$(printf '%s' "$proxy_key" | base64 | tr -d '\n')
+  printf '{"metadata":{"resourceVersion":"%s"},"data":{"TRPG_PROXY_KEY":"%s"}}' \
+    "${proxy_key_state%%:*}" "$encoded_key" > "$work/proxy-key-patch.json"
+  if ! kubectl -n "$namespace" patch secret trpg-chat-config --type merge \
+    --patch-file "$work/proxy-key-patch.json" >/dev/null 2>&1; then
+    echo 'Could not initialize the login proxy key in trpg-chat-config. Check permissions and retry.' >&2
+    exit 1
+  fi
+fi
+if [[ -n "$proxy_key" && ! "$proxy_key" =~ ^[a-f0-9]{64}$ ]]; then
+  echo 'TRPG_PROXY_KEY in trpg-chat-config must contain 64 lowercase hexadecimal characters.' >&2
+  exit 1
+fi
+
 site=/etc/nginx/sites-enabled/$namespace.conf
 webroot=/var/www/$namespace-acme
 cert=/etc/letsencrypt/live/$namespace
@@ -40,6 +62,7 @@ map \$http_upgrade \$$connection_var {
 
 server {
     listen 80;
+    listen [::]:80;
     server_name $chat_host $admin_host;
 
     location /.well-known/acme-challenge/ {
@@ -55,10 +78,10 @@ NGINX
 
 load_site() {
   if [[ -f "$site" ]]; then cp -L -- "$site" "$work/previous.conf"; fi
-  install -m 644 "$1" "$site"
+  install -m 600 "$1" "$site"
   if ! nginx -t || ! systemctl reload nginx; then
     if [[ -f "$work/previous.conf" ]]; then
-      install -m 644 "$work/previous.conf" "$site"
+      install -m 600 "$work/previous.conf" "$site"
     else
       rm -f -- "$site"
     fi
@@ -73,9 +96,22 @@ if [[ ! -s "$cert/fullchain.pem" || ! -s "$cert/privkey.pem" ]]; then
 fi
 
 cp "$work/http.conf" "$work/site.conf"
+cat >> "$work/site.conf" <<NGINX
+
+map \$uri \$$login_client_ip_var {
+    default "";
+    /api/auth/login \$remote_addr;
+}
+
+map \$uri \$$login_proxy_key_var {
+    default "";
+    /api/auth/login "$proxy_key";
+}
+NGINX
 append_https() {
   sed -e "s/__HOST__/$1/g" -e "s/__UPSTREAM__/$2/g" \
     -e "s|__CERT_DIR__|$cert|g" -e "s/__CONNECTION__/$connection_var/g" \
+    -e "s/__LOGIN_CLIENT_IP__/$login_client_ip_var/g" -e "s/__LOGIN_PROXY_KEY__/$login_proxy_key_var/g" \
     "$here/edge-nginx.conf" >> "$work/site.conf"
 }
 append_https "$chat_host" "$chat_ip"

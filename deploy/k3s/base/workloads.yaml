@@ -140,6 +140,12 @@ spec:
             - name: http
               containerPort: 80
           env:
+            - name: TRPG_PROXY_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: trpg-chat-config
+                  key: TRPG_PROXY_KEY
+                  optional: true
             - name: TRPG_UPSTREAM_SCHEME
               value: https
             - name: TRPG_BACKEND_HOST
@@ -177,6 +183,12 @@ spec:
             - name: http
               containerPort: 80
           env:
+            - name: TRPG_PROXY_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: trpg-chat-config
+                  key: TRPG_PROXY_KEY
+                  optional: true
             - name: TRPG_UPSTREAM_SCHEME
               value: https
             - name: TRPG_BACKEND_HOST

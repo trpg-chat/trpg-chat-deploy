@@ -40,10 +40,12 @@ done
 for config in nginx.conf admin-nginx.conf; do
   created+=("$(docker run -d --network "$net" -p 127.0.0.1::80 \
       -e NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1 \
-      -e 'NGINX_ENVSUBST_FILTER=^(NGINX_LOCAL_RESOLVERS|TRPG_UPSTREAM_SCHEME|TRPG_BACKEND_HOST|TRPG_REALTIME_HOST|TRPG_NOTIFICATIONS_HOST)$' \
+      -e 'NGINX_ENVSUBST_FILTER=^(NGINX_LOCAL_RESOLVERS|TRPG_UPSTREAM_SCHEME|TRPG_BACKEND_HOST|TRPG_REALTIME_HOST|TRPG_NOTIFICATIONS_HOST|TRPG_PROXY_KEY)$' \
       -e TRPG_UPSTREAM_SCHEME=http -e TRPG_BACKEND_HOST=backend.trpg-chat-test.svc.cluster.local \
       -e TRPG_NOTIFICATIONS_HOST=notifications.trpg-chat-test.svc.cluster.local \
       -e TRPG_REALTIME_HOST=realtime.trpg-chat-test.svc.cluster.local \
+      -e TRPG_PROXY_KEY= \
+      -v "$PWD/deploy/login-nginx.conf:/etc/nginx/templates/login.conf.template:ro" \
       -v "$PWD/deploy/$config:/etc/nginx/templates/default.conf.template:ro" nginx:alpine)")
 done
 proxy=${created[4]}

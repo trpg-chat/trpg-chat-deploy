@@ -54,6 +54,8 @@ bash configure-edge.sh your-acme-email@example.com
 
 脚本用 Certbot 的 webroot 模式申请两个域名共用的证书，并添加独立的 Nginx 配置。已有 Certbot 账号时可以省略邮箱。证书续期由现有 `certbot.timer` 执行，续期成功后会重载 Nginx。若重新创建了聊天端或后台 Service，重新运行脚本同步新的 ClusterIP。
 
+首次启用登录 IP 记录时，在应用滚动发布前用新版模板重新运行入口脚本。入口脚本读取同命名空间的 `trpg-chat-config`，并在 `TRPG_PROXY_KEY` 缺失时生成并保存密钥。运行脚本所用的 Kubernetes 账号必须能读取该 Secret，并在首次生成时能更新它。生产站和测试站各自使用独立的密钥。如果应用先完成了滚动发布，请在配置入口后重新滚动 `backend`、`chat` 和 `admin`，让 Pod 加载密钥。各层配置完成后，后端即可记录公网入口收到的登录 IP。滚动更新途中会记录当时可验证的连接地址。
+
 首次发布跑团频道时，用该发布版本的入口模板重新运行此脚本，以启用跑团资料的 8 MiB 单文件上传。开始配置角色和频道权限前，确认 API 和实时服务均完成更新。启用频道权限规则后，回滚也要使用支持该规则的 API 和实时服务版本。
 
 ## 生产日志归档
@@ -126,7 +128,7 @@ curl --fail --silent --show-error --get http://127.0.0.1:3100/loki/api/v1/query_
 bash deploy/k3s/apply-test.sh trpg-chat-test.yaml
 ```
 
-构件中的应用镜像按摘要固定。脚本等待数据服务及 API 就绪后，再更新实时服务和两个前端。首次部署时，将 `configure-edge.sh` 和 `edge-nginx.conf` 放在 worker 的同一目录，以 root 运行 `bash configure-edge.sh --test`，为两个测试域名配置 HTTPS。聊天端或后台 Service 重建并更换 ClusterIP 后，重新执行该命令。
+构件中的应用镜像按摘要固定。脚本等待数据服务及 API 就绪后，再更新实时服务和两个前端。首次部署时，将 `configure-edge.sh` 和 `edge-nginx.conf` 放在 worker 的同一目录，以 root 运行 `bash configure-edge.sh --test`，为两个测试域名配置 HTTPS。首次启用登录 IP 记录或聊天端、后台 Service 重建并更换 ClusterIP 后，重新执行该命令。
 
 
 ### 测试环境的实时分片
