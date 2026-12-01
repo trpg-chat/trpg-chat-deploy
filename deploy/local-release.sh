@@ -49,7 +49,6 @@ else
   export IMAGE_TAG="test-$IMAGE_TAG-$(basename "$work")"
   export CHAT_URL=https://test.trpg-chat.guyuemochen.tech ADMIN_URL=https://dashboard.test.trpg-chat.guyuemochen.tech
 fi
-export DESKTOP_RELEASE_BASE_URL=${DESKTOP_RELEASE_BASE_URL:-https://github.com/trpg-chat/trpg-chat-downloads/releases/latest/download}
 bash deploy/build-images.sh
 if [[ $mode == production ]]; then
   git fetch --quiet origin main

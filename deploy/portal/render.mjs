@@ -1,7 +1,7 @@
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 
 const privateBase = 'https://github.com/trpg-chat/trpg-chat-deploy/releases/latest/download'
-const defaultBase = 'https://github.com/trpg-chat/trpg-chat-downloads/releases/latest/download'
+const defaultBase = 'https://github.com/trpg-chat/trpg-chat-desktop-client/releases/latest/download'
 
 function httpsUrl(value, name) {
   const url = new URL(value)
