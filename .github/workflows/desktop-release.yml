@@ -50,17 +50,13 @@ jobs:
         id: source
         shell: bash
         run: |
-          if [[ "$GITHUB_REF" == refs/heads/dev ]]; then
-            echo 'ref=dev' >> "$GITHUB_OUTPUT"
-          else
-            echo "ref=$(git rev-parse HEAD:apps/desktop)" >> "$GITHUB_OUTPUT"
-          fi
+          set -euo pipefail
+          echo "ref=$(git rev-parse HEAD:apps/desktop)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          repository: trpg-chat/trpg-chat-desktop
+          repository: trpg-chat/trpg-chat-desktop-client
           ref: ${{ steps.source.outputs.ref }}
           path: apps/desktop
-          token: ${{ secrets.SOURCE_READ_TOKEN }}
           persist-credentials: false
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
@@ -82,7 +78,8 @@ jobs:
           set -euo pipefail
           npm ci
           rustup target add "$TARGET"
-          build_args=(--target "$TARGET" --bundles "$BUNDLE")
+          official_config=src-tauri/tauri.official.conf.json
+          build_args=(--target "$TARGET" --bundles "$BUNDLE" --config "$official_config")
           signed=false
           if [[ "$DESTINATION" == public-release ]]; then
             : "${TAURI_SIGNING_PRIVATE_KEY:?Configure the desktop updater private key in desktop-release}"
@@ -112,7 +109,8 @@ jobs:
                 cp "$bundle/macos/TRPG Chat.app.tar.gz.sig" "$output/TRPG-Chat-macos-arm64.app.tar.gz.sig"
               fi
               if [[ "$DESTINATION" == public-release ]]; then
-                node -p "require('./src-tauri/tauri.conf.json').plugins.updater.endpoints[0]" > "$output/update-endpoint.txt"
+                node -p "require('./$official_config').plugins.updater.endpoints[0]" > "$output/update-endpoint.txt"
+                node -p "require('./$official_config').plugins.updater.pubkey" > "$output/update-pubkey.txt"
               fi
               ;;
             nsis)
@@ -162,23 +160,32 @@ jobs:
           pattern: desktop-*
           path: packages
           merge-multiple: true
+      - name: Install update signature verifier
+        if: inputs.destination == 'public-release'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y minisign
       - name: Verify packages and publish Release
         working-directory: packages
         env:
           DESTINATION: ${{ inputs.destination }}
           PRIVATE_RELEASE_TOKEN: ${{ github.token }}
-          PUBLIC_RELEASE_TOKEN: ${{ secrets.DESKTOP_RELEASE_TOKEN }}
-          DOWNLOAD_REPOSITORY: ${{ vars.DESKTOP_RELEASE_REPOSITORY }}
+          PUBLIC_RELEASE_TOKEN: ${{ secrets.DESKTOP_OPEN_RELEASE_TOKEN }}
         run: |
           set -euo pipefail
           version=$(<version.txt)
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           target=()
           if [[ "$DESTINATION" == public-release ]]; then
-            : "${DOWNLOAD_REPOSITORY:?Set DESKTOP_RELEASE_REPOSITORY to a public OWNER/REPO}"
-            export GH_TOKEN="${PUBLIC_RELEASE_TOKEN:?Set DESKTOP_RELEASE_TOKEN}"
-            [[ "$DOWNLOAD_REPOSITORY" =~ ^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$ ]]
+            export GH_TOKEN="${PUBLIC_RELEASE_TOKEN:?Set DESKTOP_OPEN_RELEASE_TOKEN}"
+            DOWNLOAD_REPOSITORY=trpg-chat/trpg-chat-desktop-client
             test "$(gh repo view "$DOWNLOAD_REPOSITORY" --json visibility --jq .visibility)" = PUBLIC
+            source_sha=$(git rev-parse HEAD:apps/desktop)
+            case "$(gh api "repos/$DOWNLOAD_REPOSITORY/compare/$source_sha...main" --jq .status)" in
+              ahead|identical) ;;
+              *) echo "The pinned desktop commit must be on the public source repository's main branch." >&2; exit 1 ;;
+            esac
+            target=(--target "$source_sha")
             tag="v$version"
           else
             export GH_TOKEN="$PRIVATE_RELEASE_TOKEN"
@@ -191,6 +198,17 @@ jobs:
           for file in "${files[@]}"; do sha256sum --check "$file.sha256"; done
           if [[ "$DESTINATION" == public-release ]]; then
             node ../deploy/desktop/write-update-manifest.mjs "$DOWNLOAD_REPOSITORY" "$tag"
+            base64 --decode < update-pubkey.txt > updater.pub
+            for artifact in TRPG-Chat-macos-arm64.app.tar.gz TRPG-Chat-windows-x64-setup.exe TRPG-Chat-linux-x64.AppImage; do
+              base64 --decode < "$artifact.sig" > "$artifact.minisig"
+              minisign -Vm "$artifact" -x "$artifact.minisig" -p updater.pub
+            done
+            if git ls-remote --exit-code --refs "https://github.com/$DOWNLOAD_REPOSITORY.git" "refs/tags/$tag" >/dev/null; then
+              tagged_sha=$(gh api "repos/$DOWNLOAD_REPOSITORY/commits/$tag" --jq .sha)
+              test "$tagged_sha" = "$source_sha"
+            else
+              test "$?" = 2
+            fi
             files+=(TRPG-Chat-macos-arm64.app.tar.gz TRPG-Chat-macos-arm64.app.tar.gz.sig
               TRPG-Chat-windows-x64-setup.exe.sig TRPG-Chat-linux-x64.AppImage.sig latest.json)
           fi

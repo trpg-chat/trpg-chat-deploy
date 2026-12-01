@@ -1,0 +1,82 @@
+name: Bridge installed desktop clients
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Verified desktop release tag in the open-source repository (for example v0.3.1)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: desktop-release
+    timeout-minutes: 10
+    steps:
+      - name: Verify and copy the public release assets
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$TAG" != v0.3.0 ]]
+          test "$(printf '%s\n' v0.3.0 "$TAG" | sort -V | tail -n 1)" = "$TAG"
+          source=trpg-chat/trpg-chat-desktop-client
+          assets_url="https://github.com/$source/releases/download/$TAG"
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://api.github.com/repos/$source/releases/tags/$TAG" > release.json
+          jq -e '.draft == false and .prerelease == false' release.json >/dev/null
+          mkdir bridge
+          for asset in latest.json TRPG-Chat-macos-arm64.zip TRPG-Chat-windows-x64-setup.exe TRPG-Chat-linux-x64.AppImage; do
+            digest=$(jq -er --arg name "$asset" '.assets[] | select(.name == $name) | .digest' release.json)
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            curl --fail --silent --show-error --location --retry 3 "$assets_url/$asset" -o "bridge/$asset"
+            printf '%s  %s\n' "${digest#sha256:}" "$asset" >> bridge/SHA256SUMS.txt
+          done
+          cd bridge
+          sha256sum --check SHA256SUMS.txt
+          jq -e --arg version "${TAG#v}" --arg url "$assets_url" '
+            .version == $version and
+            (.platforms | keys == ["darwin-aarch64", "linux-x86_64", "windows-x86_64"]) and
+            .platforms["darwin-aarch64"].url == ($url + "/TRPG-Chat-macos-arm64.app.tar.gz") and
+            .platforms["linux-x86_64"].url == ($url + "/TRPG-Chat-linux-x64.AppImage") and
+            .platforms["windows-x86_64"].url == ($url + "/TRPG-Chat-windows-x64-setup.exe") and
+            all(.platforms[]; .signature | type == "string" and length > 0)
+          ' latest.json >/dev/null
+      - name: Publish the legacy update endpoint
+        env:
+          GH_TOKEN: ${{ secrets.DESKTOP_RELEASE_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          : "${GH_TOKEN:?Set DESKTOP_RELEASE_TOKEN for the legacy downloads repository}"
+          legacy=trpg-chat/trpg-chat-downloads
+          latest=$(gh api "repos/$legacy/releases/latest" --jq .tag_name)
+          if [[ "$latest" == "$TAG" ]]; then
+            gh release download "$TAG" -R "$legacy" --pattern latest.json --dir existing
+            cmp bridge/latest.json existing/latest.json
+            exit 0
+          fi
+          if [[ "$latest" != v0.3.0 ]]; then
+            echo "The legacy repository already points to $latest." >&2
+            exit 1
+          fi
+          files=(bridge/latest.json bridge/SHA256SUMS.txt bridge/TRPG-Chat-macos-arm64.zip
+            bridge/TRPG-Chat-windows-x64-setup.exe bridge/TRPG-Chat-linux-x64.AppImage)
+          if draft=$(gh release view "$TAG" -R "$legacy" --json isDraft --jq .isDraft 2>/dev/null); then
+            test "$draft" = true
+            gh release upload "$TAG" -R "$legacy" --clobber "${files[@]}"
+          else
+            gh release create "$TAG" -R "$legacy" --draft --target main "${files[@]}" \
+              --title "TRPG Chat $TAG · 更新迁移" \
+              --notes "正式桌面端下载与更新已迁移到 https://github.com/trpg-chat/trpg-chat-desktop-client/releases 。"
+          fi
+          gh release edit "$TAG" -R "$legacy" --draft=false --latest

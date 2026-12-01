@@ -103,18 +103,23 @@ curl --fail --silent --show-error --get http://127.0.0.1:3100/loki/api/v1/query_
 | Variable | `K3S_USER` | 已配置集群权限的 SSH 账号。 |
 | Variable | `K3S_PORT` | SSH 端口。默认 `22`。 |
 | Variable | `GHCR_READ_USER` | `GHCR_READ_TOKEN` 所属的 GitHub 用户名。 |
-| Variable | `DESKTOP_RELEASE_BASE_URL` | 可选。三平台 Release 的资产地址前缀，用于下一次网页镜像构建。 |
+| Variable | `DESKTOP_RELEASE_BASE_URL` | 可选。三平台 Release 的资产地址前缀，用于下一次网页镜像构建。迁移前默认使用 `trpg-chat/trpg-chat-downloads`。 |
 | Variable | `DESKTOP_DOWNLOAD_URL` | 可选。覆盖 macOS ZIP 下载地址。 |
 
 ## 发布桌面端
 
 桌面端由 **Build desktop clients** 在 GitHub runner 上并行构建。macOS Apple Silicon 提供 ZIP，Windows x64 提供 EXE，Linux x64 提供 AppImage。生产集群只提供下载门户，浏览器直接向 GitHub 获取安装包。
 
-`artifact` 模式将构建产物和校验文件保存 7 天。也可在 `dev` 运行，以临时密钥验证三平台的签名打包。正式发布从 `main` 运行。`private-release` 模式将三个安装包发布到私有部署仓的 `desktop-v<版本>` Release，使用工作流自己的 GitHub Token，需要仓库允许使用 `contents: write` 权限。
+构建使用部署仓当前提交在 `apps/desktop` 固定的 [开源桌面端仓库](https://github.com/trpg-chat/trpg-chat-desktop-client) 提交。`dev` 仅运行 `artifact` 模式，以临时密钥验证三平台的签名打包，并将构建产物和校验文件保存 7 天。正式发布从 `main` 运行。`private-release` 模式将三个安装包发布到私有部署仓的 `desktop-v<版本>` Release，供有访问权限的账号验证。该模式使用具有 `contents: write` 权限的工作流 GitHub Token。
 
-面向访客公开下载使用 `public-release`。`desktop-release` Environment 中的 `DESKTOP_RELEASE_REPOSITORY` 使用 `trpg-chat/trpg-chat-downloads`，`DESKTOP_RELEASE_TOKEN` 仅需该仓库的 `Contents: write` 权限。公开发布还需 `TAURI_SIGNING_PRIVATE_KEY` 和 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`，用于签署更新包。公开 Release 需包含三个平台的更新资产和 `latest.json`。发布新版本前先更新桌面端的项目版本。已有的旧客户端需先安装首个支持更新的公开版本。
+面向访客公开下载使用 `public-release`，资产发布到 `trpg-chat/trpg-chat-desktop-client` 的 Releases。在部署仓的 `desktop-release` Environment 配置 `DESKTOP_OPEN_RELEASE_TOKEN`，赋予它开源桌面端仓库的 `Contents: write` 权限。继续使用现有的 `TAURI_SIGNING_PRIVATE_KEY` 和 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` 签署更新包。公开 Release 需包含三个平台的安装包、更新资产和 `latest.json`。发布新版本前先更新桌面端的项目版本。当前 macOS 构建使用临时签名，尚未经过 Apple 公证。
 
-首次发布后将发布机的 `DESKTOP_RELEASE_BASE_URL` 设为 `https://github.com/OWNER/REPO/releases/latest/download`，其中 `OWNER/REPO` 是下载仓，然后运行一次网页部署。后续 Release 使用同一套资源名，门户会指向最新版本。私有 Release 需要登录有仓库访问权限的 GitHub 账号。当前 macOS 构建使用临时签名，尚未经过 Apple 公证。
+首次迁移按以下顺序执行。
+
+1. 合并已获授权的桌面端和部署仓发布 PR，确认部署仓 `main` 已固定本次公开版本的桌面端提交。从 `main` 手动运行 `desktop-release.yml` 的 `public-release` 模式，确认开源仓的签名 Release 已公开，三个安装包、更新资产和 `latest.json` 均可匿名获取。
+2. 在发布机将 `DESKTOP_RELEASE_BASE_URL` 设为 `https://github.com/trpg-chat/trpg-chat-desktop-client/releases/latest/download`，如有旧的 macOS 单独覆盖，清除 `DESKTOP_DOWNLOAD_URL`。重新部署网页，并验证 `/download/` 的三个链接均从开源仓下载。后续版本沿用相同资产名，门户会指向最新版本。
+3. 从部署仓 `main` 手动运行 `desktop-updater-bridge.yml`，明确指定已验证的开源版本。此工作流使用既有的 `DESKTOP_RELEASE_TOKEN` 和其在 `trpg-chat/trpg-chat-downloads` 的 `Contents: write` 权限，在旧下载仓创建桥接 Release。历史 Release 继续保留，桥接 Release 提供三个安装包和指向开源仓已签名更新资产的 `latest.json`。使用仍配置旧更新地址的公开客户端验证升级，再确认升级后的客户端通过开源仓检查更新。
+4. 在三个平台确认升级后的应用设置、已有登录会话和新装下载均可用，再归档私有桌面端源码仓。保留旧下载仓的桥接 Release，供稍后升级的客户端使用。
 
 ## 单副本测试站
 

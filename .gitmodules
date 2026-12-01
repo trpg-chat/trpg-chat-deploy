@@ -9,7 +9,7 @@
 	url = https://github.com/trpg-chat/trpg-chat-backend.git
 [submodule "apps/desktop"]
 	path = apps/desktop
-	url = https://github.com/trpg-chat/trpg-chat-desktop.git
+	url = https://github.com/trpg-chat/trpg-chat-desktop-client.git
 [submodule "realtime"]
 	path = realtime
 	url = https://github.com/trpg-chat/trpg-chat-realtime.git
