@@ -28,17 +28,18 @@ replacements:
     targets:
       - select:
           kind: Deployment
-          name: chat|admin
+          name: chat
         fieldPaths:
           - spec.template.spec.containers.*.env.[name=TRPG_BACKEND_HOST].value
+          - spec.template.spec.containers.*.env.[name=TRPG_REALTIME_HOST].value
         options:
           delimiter: "."
           index: 1
       - select:
           kind: Deployment
-          name: chat
+          name: admin
         fieldPaths:
-          - spec.template.spec.containers.*.env.[name=TRPG_REALTIME_HOST].value
+          - spec.template.spec.containers.*.env.[name=TRPG_BACKEND_HOST].value
         options:
           delimiter: "."
           index: 1

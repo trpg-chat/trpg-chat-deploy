@@ -8,3 +8,7 @@ set -euo pipefail
   done
 } >> deploy/k3s/test/kustomization.yaml
 kubectl kustomize deploy/k3s/test > "$1"
+if grep -Eq '^[[:space:]]*value: (backend|realtime|notifications)\.trpg-chat\.svc\.cluster\.local[[:space:]]*$' "$1"; then
+  echo 'Test manifest points to a production application service.' >&2
+  exit 1
+fi
