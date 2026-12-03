@@ -35,9 +35,9 @@ spec:
             - name: PUBLIC_URL
               value: https://trpg-chat.guyuemochen.tech
             - name: COOKIE_SECURE
-              value: "true"
+              value: 'true'
             - name: MANAGEMENT_HEALTH_MAIL_ENABLED
-              value: "false"
+              value: 'false'
           startupProbe:
             httpGet:
               path: /actuator/health
@@ -47,7 +47,7 @@ spec:
           lifecycle:
             preStop:
               exec:
-                command: ["/bin/sh", "-c", "sleep 5"]
+                command: ['/bin/sh', '-c', 'sleep 5']
           readinessProbe:
             httpGet:
               path: /actuator/health
@@ -101,7 +101,7 @@ spec:
           lifecycle:
             preStop:
               exec:
-                command: ["/bin/sh", "-c", "sleep 5"]
+                command: ['/bin/sh', '-c', 'sleep 5']
           startupProbe:
             httpGet:
               path: /actuator/health

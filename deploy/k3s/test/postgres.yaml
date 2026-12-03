@@ -73,7 +73,7 @@ spec:
               memory: 384Mi
           readinessProbe:
             exec:
-              command: [pg_isready, -h, "127.0.0.1", -U, trpg, -d, trpg]
+              command: [pg_isready, -h, '127.0.0.1', -U, trpg, -d, trpg]
           volumeMounts:
             - name: data
               mountPath: /var/lib/postgresql/data

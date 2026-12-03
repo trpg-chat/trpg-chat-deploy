@@ -16,8 +16,8 @@ spec:
             matchLabels:
               k8s-app: kube-dns
       ports:
-        - {port: 53, protocol: UDP}
-        - {port: 53, protocol: TCP}
+        - { port: 53, protocol: UDP }
+        - { port: 53, protocol: TCP }
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -38,8 +38,8 @@ spec:
                 operator: In
                 values: [backend, realtime, realtime-secondary, notifications]
       ports:
-        - {port: 5432, protocol: TCP}
-        - {port: 6379, protocol: TCP}
+        - { port: 5432, protocol: TCP }
+        - { port: 6379, protocol: TCP }
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -56,4 +56,4 @@ spec:
             matchLabels:
               app: backend
       ports:
-        - {port: 1025, protocol: TCP}
+        - { port: 1025, protocol: TCP }

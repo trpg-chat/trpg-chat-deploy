@@ -33,7 +33,7 @@ replacements:
           - spec.template.spec.containers.*.env.[name=TRPG_BACKEND_HOST].value
           - spec.template.spec.containers.*.env.[name=TRPG_REALTIME_HOST].value
         options:
-          delimiter: "."
+          delimiter: '.'
           index: 1
       - select:
           kind: Deployment
@@ -41,5 +41,5 @@ replacements:
         fieldPaths:
           - spec.template.spec.containers.*.env.[name=TRPG_BACKEND_HOST].value
         options:
-          delimiter: "."
+          delimiter: '.'
           index: 1

@@ -20,9 +20,9 @@ spec:
             - name: SPRING_FLYWAY_DEFAULT_SCHEMA
               value: trpg_chat
             - name: SPRING_FLYWAY_CREATE_SCHEMAS
-              value: "false"
+              value: 'false'
             - name: SPRING_DATA_REDIS_DATABASE
-              value: "15"
+              value: '15'
             - name: SPRING_DATA_REDIS_SENTINEL_MASTER
               value: redis-ha
             - name: SPRING_DATA_REDIS_SENTINEL_NODES

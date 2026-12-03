@@ -15,6 +15,6 @@ spec:
             - name: SPRING_MAIL_HOST
               value: mailpit
             - name: SPRING_MAIL_PORT
-              value: "1025"
+              value: '1025'
             - name: MAIL_FROM
               value: accounts@trpg.test

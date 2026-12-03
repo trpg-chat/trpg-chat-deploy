@@ -18,4 +18,4 @@ spec:
         - name: backend
           env:
             - name: REALTIME_CONNECTION_TARGET
-              value: "200"
+              value: '200'

@@ -18,7 +18,9 @@ function escapeAttribute(value) {
 const configuredBase = process.env.DESKTOP_RELEASE_BASE_URL?.trim() || defaultBase
 const configuredMac = process.env.DESKTOP_DOWNLOAD_URL?.trim()
 const baseUrl = httpsUrl(configuredBase, 'DESKTOP_RELEASE_BASE_URL')
-if (baseUrl.search || baseUrl.hash) throw new Error('DESKTOP_RELEASE_BASE_URL cannot contain a query or fragment')
+if (baseUrl.search || baseUrl.hash) {
+  throw new Error('DESKTOP_RELEASE_BASE_URL cannot contain a query or fragment')
+}
 const base = baseUrl.href.replace(/\/$/, '')
 
 const macUrl = configuredMac
@@ -29,14 +31,16 @@ const platforms = [
   ['windows', 'Windows · x64', 'Windows 安装程序', '下载 EXE', `${base}/TRPG-Chat-windows-x64-setup.exe`],
   ['linux', 'Linux · x64', 'AppImage 下载后需授予执行权限', '下载 AppImage', `${base}/TRPG-Chat-linux-x64.AppImage`],
 ]
-const rows = platforms.map(([id, title, description, label, url]) => `
+const rows = platforms
+  .map(
+    ([id, title, description, label, url]) => `
       <section class="release" aria-labelledby="${id}">
         <div><h2 id="${id}">${title}</h2><p>${description}</p></div>
         <a class="download" href="${escapeAttribute(url)}" aria-label="${label}（${title}）" rel="noreferrer">${label}</a>
-      </section>`).join('')
-const note = base === privateBase
-  ? '<p class="instructions">下载需要登录有对应仓库访问权限的 GitHub 账号。</p>'
-  : ''
+      </section>`,
+  )
+  .join('')
+const note = base === privateBase ? '<p class="instructions">下载需要登录有对应仓库访问权限的 GitHub 账号。</p>' : ''
 const html = readFileSync('index.html', 'utf8')
   .replace('__DOWNLOAD_ROWS__', () => rows)
   .replace('__DOWNLOAD_NOTE__', note)

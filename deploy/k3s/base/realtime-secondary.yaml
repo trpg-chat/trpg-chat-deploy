@@ -55,7 +55,7 @@ spec:
             - name: REALTIME_POOL
               value: secondary
             - name: REALTIME_CONNECTION_TARGET
-              value: "200"
+              value: '200'
             - name: REALTIME_NODE
               valueFrom:
                 fieldRef:
@@ -63,7 +63,7 @@ spec:
           lifecycle:
             preStop:
               exec:
-                command: ["/bin/sh", "-c", "sleep 5"]
+                command: ['/bin/sh', '-c', 'sleep 5']
           startupProbe:
             httpGet:
               path: /actuator/health

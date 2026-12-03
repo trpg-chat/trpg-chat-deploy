@@ -1,0 +1,2 @@
+# Kustomize hashes the raw contents when naming this Loki ConfigMap.
+/deploy/k3s/logging/loki.yaml
