@@ -48,7 +48,7 @@ if [[ $mode == production ]]; then
   check_release_pr "$2"
   git submodule update --init --recursive
   git clone --quiet https://github.com/trpg-chat/trpg-chat-notifications.git notifications
-  git -C notifications checkout --quiet 6f82beed7e8fb9a2fdd218c79b2eb30cb5ef92d6
+  git -C notifications checkout --quiet d77c2245ec8ca802e5c8817418abf3cc00a557bb
   export CHAT_URL=https://trpg-chat.guyuemochen.tech ADMIN_URL=https://dashboard.trpg-chat.guyuemochen.tech
 else
   bash deploy/test-realtime-routing.sh
