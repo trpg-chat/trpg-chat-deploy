@@ -1,0 +1,119 @@
+name: Build server images
+
+on:
+  workflow_dispatch:
+    inputs:
+      backend:
+        required: true
+        type: string
+      realtime:
+        required: true
+        type: string
+      notifications:
+        required: true
+        type: string
+      chat:
+        required: true
+        type: string
+      admin:
+        required: true
+        type: string
+      previous_chat_assets:
+        description: Space-separated filenames from the previous production chat frontend
+        type: string
+      previous_admin_assets:
+        description: Space-separated filenames from the previous production admin frontend
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    name: Build ${{ matrix.target }} images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [test, production]
+    env:
+      TARGET: ${{ matrix.target }}
+      SOURCE_BACKEND: ${{ inputs.backend }}
+      SOURCE_REALTIME: ${{ inputs.realtime }}
+      SOURCE_NOTIFICATIONS: ${{ inputs.notifications }}
+      SOURCE_CHAT: ${{ inputs.chat }}
+      SOURCE_ADMIN: ${{ inputs.admin }}
+      PREVIOUS_CHAT_ASSETS: ${{ inputs.previous_chat_assets }}
+      PREVIOUS_ADMIN_ASSETS: ${{ inputs.previous_admin_assets }}
+      IMAGE_NAMESPACE: ghcr.io/${{ github.repository }}
+      IMAGE_TAG: ${{ matrix.target }}-${{ github.run_id }}-${{ github.run_attempt }}
+      BUILD_NOTIFICATIONS: 'true'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check out the validated component revisions
+        run: |
+          set -euo pipefail
+          checkout() {
+            local service=$1 directory=$2 revision=$3
+            [[ $revision =~ ^[a-f0-9]{40}$ ]]
+            git clone --quiet --no-checkout "https://github.com/trpg-chat/trpg-chat-$service.git" "$directory"
+            git -C "$directory" checkout --quiet --detach "$revision"
+            printf '%s %s\n' "$service" "$revision"
+          }
+          checkout backend backend "$SOURCE_BACKEND"
+          checkout realtime realtime "$SOURCE_REALTIME"
+          checkout notifications notifications "$SOURCE_NOTIFICATIONS"
+          checkout web apps/chat "$SOURCE_CHAT"
+          checkout admin apps/admin "$SOURCE_ADMIN"
+      - name: Retain the previous production frontend assets
+        if: matrix.target == 'production'
+        run: |
+          set -euo pipefail
+          retain() {
+            local service=$1 origin=$2 names=$3 asset
+            mkdir -p "previous-assets/$service"
+            read -r -a assets <<< "$names"
+            for asset in "${assets[@]}"; do
+              [[ $asset =~ ^[a-zA-Z0-9_-]+\.(js|css|png|webp|svg)$ ]]
+              curl --fail --silent --show-error --retry 3 --max-time 30 \
+                "$origin/assets/$asset" --output "previous-assets/$service/$asset"
+            done
+          }
+          retain chat https://trpg-chat.guyuemochen.tech "$PREVIOUS_CHAT_ASSETS"
+          retain admin https://dashboard.trpg-chat.guyuemochen.tech "$PREVIOUS_ADMIN_ASSETS"
+          awk '
+            /^FROM runtime AS admin$/ {
+              print "COPY previous-assets/chat/ /tmp/previous-assets/"
+              print "RUN cp -an /tmp/previous-assets/. /usr/share/nginx/html/assets/ && rm -r /tmp/previous-assets"
+            }
+            { print }
+            END {
+              print "COPY previous-assets/admin/ /tmp/previous-assets/"
+              print "RUN cp -an /tmp/previous-assets/. /usr/share/nginx/html/assets/ && rm -r /tmp/previous-assets"
+            }
+          ' deploy/frontend.Dockerfile > "$RUNNER_TEMP/frontend.Dockerfile"
+          cp "$RUNNER_TEMP/frontend.Dockerfile" deploy/frontend.Dockerfile
+      - name: Build and push images
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          case "$TARGET" in
+            test)
+              export CHAT_URL=https://test.trpg-chat.guyuemochen.tech ADMIN_URL=https://dashboard.test.trpg-chat.guyuemochen.tech
+              ;;
+            production)
+              export CHAT_URL=https://trpg-chat.guyuemochen.tech ADMIN_URL=https://dashboard.trpg-chat.guyuemochen.tech
+              ;;
+          esac
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          unset REGISTRY_TOKEN
+          bash deploy/build-images.sh
+          for service in backend realtime notifications chat admin; do
+            digest=$(jq -er '."containerimage.digest" | select(test("^sha256:[a-f0-9]{64}$"))' "$RUNNER_TEMP/trpg-$service.json")
+            printf '%s %s-%s@%s\n' "$service" "$IMAGE_NAMESPACE" "$service" "$digest" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
