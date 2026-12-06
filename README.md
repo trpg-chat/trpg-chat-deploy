@@ -94,6 +94,13 @@ npm run dev
 
 在宿主机开发时，如需测试密码重置，可运行 `docker compose up -d mailpit`，然后为后端设置 `SPRING_MAIL_HOST=127.0.0.1`、`SPRING_MAIL_PORT=1025` 和 `PUBLIC_URL=http://localhost:5173`。
 
+### 代码检查
+
+- 部署仓运行 `bash deploy/check-code.sh`，检查部署脚本、YAML 和下载页。需要 Node.js、Python 3 和 shfmt 3.12。
+- 聊天端和运营后台运行 `npm run typecheck`，构建时也会执行。聊天端的测试用 `npm test` 运行。
+- HTTP 后端、实时服务和通知服务运行 `mvn checkstyle:check`，检查 Java 的导入和空白。`mvn verify` 也会执行此检查。
+- 桌面端运行 `npm run format:check`。Rust 格式在 `src-tauri` 下用 `cargo fmt --check` 检查。
+
 ## 实现结构
 
 - `apps/chat` 是 React + TypeScript 聊天端。包括服务器、分类与频道、邀请、成员、资料、实时聊天和消息举报。

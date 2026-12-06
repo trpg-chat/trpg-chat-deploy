@@ -4,16 +4,16 @@ tmp=$(mktemp -d)
 net=$(docker network create "trpg-proxy-check-$$")
 created=()
 cleanup() {
-  if (( $? != 0 )); then
+  if (($? != 0)); then
     for container in "${created[@]}"; do docker logs "$container" >&2; done
   fi
-  if (("${#created[@]}")); then docker rm -f "${created[@]}" >/dev/null; fi
-  docker network rm "$net" >/dev/null
+  if (("${#created[@]}")); then docker rm -f "${created[@]}" > /dev/null; fi
+  docker network rm "$net" > /dev/null
   rm -f "$tmp"/*.conf
   rmdir "$tmp"
 }
 trap cleanup EXIT
-cat > "$tmp/backend.conf" <<'CONF'
+cat > "$tmp/backend.conf" << 'CONF'
 map "$arg_channelId:$arg_scope" $pool {
     "42:" secondary;
     default default;
@@ -39,14 +39,14 @@ for component in backend realtime realtime-secondary notifications; do
 done
 for config in nginx.conf admin-nginx.conf; do
   created+=("$(docker run -d --network "$net" -p 127.0.0.1::80 \
-      -e NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1 \
-      -e 'NGINX_ENVSUBST_FILTER=^(NGINX_LOCAL_RESOLVERS|TRPG_UPSTREAM_SCHEME|TRPG_BACKEND_HOST|TRPG_REALTIME_HOST|TRPG_NOTIFICATIONS_HOST|TRPG_PROXY_KEY)$' \
-      -e TRPG_UPSTREAM_SCHEME=http -e TRPG_BACKEND_HOST=backend.trpg-chat-test.svc.cluster.local \
-      -e TRPG_NOTIFICATIONS_HOST=notifications.trpg-chat-test.svc.cluster.local \
-      -e TRPG_REALTIME_HOST=realtime.trpg-chat-test.svc.cluster.local \
-      -e TRPG_PROXY_KEY= \
-      -v "$PWD/deploy/login-nginx.conf:/etc/nginx/templates/login.conf.template:ro" \
-      -v "$PWD/deploy/$config:/etc/nginx/templates/default.conf.template:ro" nginx:alpine)")
+    -e NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1 \
+    -e 'NGINX_ENVSUBST_FILTER=^(NGINX_LOCAL_RESOLVERS|TRPG_UPSTREAM_SCHEME|TRPG_BACKEND_HOST|TRPG_REALTIME_HOST|TRPG_NOTIFICATIONS_HOST|TRPG_PROXY_KEY)$' \
+    -e TRPG_UPSTREAM_SCHEME=http -e TRPG_BACKEND_HOST=backend.trpg-chat-test.svc.cluster.local \
+    -e TRPG_NOTIFICATIONS_HOST=notifications.trpg-chat-test.svc.cluster.local \
+    -e TRPG_REALTIME_HOST=realtime.trpg-chat-test.svc.cluster.local \
+    -e TRPG_PROXY_KEY= \
+    -v "$PWD/deploy/login-nginx.conf:/etc/nginx/templates/login.conf.template:ro" \
+    -v "$PWD/deploy/$config:/etc/nginx/templates/default.conf.template:ro" nginx:alpine)")
 done
 proxy=${created[4]}
 url="http://$(docker port "$proxy" 80)"
@@ -60,7 +60,7 @@ docker exec "$proxy" nginx -t
 [[ $(request '/events?channelId=500') == 'realtime 500:' ]]
 [[ $(curl --max-time 12 -sS -o /dev/null -w '%{http_code}' "$url/__realtime_route") == 404 ]]
 [[ $(request '/api/notifications') == 'notifications :' ]]
-docker stop "${created[2]}" >/dev/null
+docker stop "${created[2]}" > /dev/null
 [[ $(request '/events?channelId=42') == 'realtime 42:' ]]
 echo 'Nginx placement, account scope, internal lookup, and fallback passed'
 

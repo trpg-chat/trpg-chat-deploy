@@ -40,7 +40,7 @@ if [[ -n "$proxy_key_state" && -z "$proxy_key" ]]; then
   printf '{"metadata":{"resourceVersion":"%s"},"data":{"TRPG_PROXY_KEY":"%s"}}' \
     "${proxy_key_state%%:*}" "$encoded_key" > "$work/proxy-key-patch.json"
   if ! kubectl -n "$namespace" patch secret trpg-chat-config --type merge \
-    --patch-file "$work/proxy-key-patch.json" >/dev/null 2>&1; then
+    --patch-file "$work/proxy-key-patch.json" > /dev/null 2>&1; then
     echo 'Could not initialize the login proxy key in trpg-chat-config. Check permissions and retry.' >&2
     exit 1
   fi
@@ -54,7 +54,7 @@ site=/etc/nginx/sites-enabled/$namespace.conf
 webroot=/var/www/$namespace-acme
 cert=/etc/letsencrypt/live/$namespace
 mkdir -p "$webroot"
-cat > "$work/http.conf" <<NGINX
+cat > "$work/http.conf" << NGINX
 map \$http_upgrade \$$connection_var {
     default upgrade;
     '' close;
@@ -96,7 +96,7 @@ if [[ ! -s "$cert/fullchain.pem" || ! -s "$cert/privkey.pem" ]]; then
 fi
 
 cp "$work/http.conf" "$work/site.conf"
-cat >> "$work/site.conf" <<NGINX
+cat >> "$work/site.conf" << NGINX
 
 map \$uri \$$login_client_ip_var {
     default "";
@@ -119,7 +119,7 @@ append_https "$admin_host" "$admin_ip"
 load_site "$work/site.conf"
 
 mkdir -p /etc/letsencrypt/renewal-hooks/deploy
-cat > "$work/reload-nginx" <<HOOK
+cat > "$work/reload-nginx" << HOOK
 #!/bin/sh
 [ "\${RENEWED_LINEAGE##*/}" = "$namespace" ] || exit 0
 systemctl reload nginx

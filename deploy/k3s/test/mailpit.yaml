@@ -30,9 +30,9 @@ spec:
           image: axllent/mailpit:v1
           env:
             - name: MP_UI_BIND_ADDR
-              value: "127.0.0.1:8025"
+              value: '127.0.0.1:8025'
             - name: MP_MAX_MESSAGES
-              value: "100"
+              value: '100'
           ports:
             - name: smtp
               containerPort: 1025

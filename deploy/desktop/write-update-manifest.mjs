@@ -18,18 +18,23 @@ const assets = {
   'linux-x86_64': 'TRPG-Chat-linux-x64.AppImage',
 }
 
-const platforms = Object.fromEntries(Object.entries(assets).map(([platform, filename]) => {
-  const artifact = statSync(filename)
-  const signature = readFileSync(`${filename}.sig`, 'utf8').trim()
-  const decoded = Buffer.from(signature, 'base64')
-  if (!artifact.isFile() || !artifact.size || !signature || decoded.toString('base64') !== signature) {
-    throw new Error(`The updater bundle for ${platform} or its signature is missing or invalid.`)
-  }
-  const comment = decoded.toString('utf8').split(/\r?\n/).find((line) => line.startsWith('trusted comment: '))
-  if (!comment?.split('\t').includes(`version:${version}`)) {
-    throw new Error(`The updater signature for ${platform} does not declare ${version}.`)
-  }
-  return [platform, { signature, url: `${releases}/download/${tag}/${filename}` }]
-}))
+const platforms = Object.fromEntries(
+  Object.entries(assets).map(([platform, filename]) => {
+    const artifact = statSync(filename)
+    const signature = readFileSync(`${filename}.sig`, 'utf8').trim()
+    const decoded = Buffer.from(signature, 'base64')
+    if (!artifact.isFile() || !artifact.size || !signature || decoded.toString('base64') !== signature) {
+      throw new Error(`The updater bundle for ${platform} or its signature is missing or invalid.`)
+    }
+    const comment = decoded
+      .toString('utf8')
+      .split(/\r?\n/)
+      .find((line) => line.startsWith('trusted comment: '))
+    if (!comment?.split('\t').includes(`version:${version}`)) {
+      throw new Error(`The updater signature for ${platform} does not declare ${version}.`)
+    }
+    return [platform, { signature, url: `${releases}/download/${tag}/${filename}` }]
+  }),
+)
 
 writeFileSync('latest.json', JSON.stringify({ version, pub_date: new Date().toISOString(), platforms }, null, 2) + '\n')
