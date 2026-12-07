@@ -1,26 +1,52 @@
 name: Deploy production
 
 on:
-  pull_request:
+  push:
     branches: [main]
-    types: [closed]
 
 permissions:
   contents: read
   pull-requests: read
-  packages: write
-
-concurrency:
-  group: production-deploy
-  cancel-in-progress: false
 
 jobs:
+  release:
+    if: github.repository == 'trpg-chat/trpg-chat-deploy' && github.event.deleted == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      pr: ${{ steps.release.outputs.pr }}
+    steps:
+      - name: Identify the merged release PR for this main revision
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            pr=$(gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" |
+              jq -sr --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" '
+                [.[][] | select(.merged_at != null and .merge_commit_sha == $sha
+                  and .base.ref == "main" and .head.ref == "dev" and .head.repo.full_name == $repo)]
+                | if length == 1 then .[0].number else empty end
+              ')
+            if [[ -n "$pr" ]]; then
+              printf 'pr=%s\n' "$pr" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            if [[ "$attempt" != 3 ]]; then sleep 3; fi
+          done
+          echo 'No merged dev-to-main release PR matches this revision.'
+
   deploy:
-    if: >-
-      github.repository == 'trpg-chat/trpg-chat-deploy' &&
-      github.ref == 'refs/heads/main' && github.event.pull_request.merged == true &&
-      github.event.pull_request.head.ref == 'dev' &&
-      github.event.pull_request.head.repo.full_name == github.repository
+    needs: release
+    if: needs.release.outputs.pr != ''
+    permissions:
+      contents: read
+      pull-requests: read
+      packages: write
+    concurrency:
+      group: production-deploy
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     environment:
@@ -29,7 +55,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Authenticate to the container registry
         env:
@@ -38,7 +64,7 @@ jobs:
       - name: Release the merged PR and verify the production sites
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_PR: ${{ github.event.pull_request.number }}
+          RELEASE_PR: ${{ needs.release.outputs.pr }}
           K3S_HOST: ${{ vars.K3S_HOST }}
           K3S_PORT: ${{ vars.K3S_PORT }}
           K3S_USER: ${{ vars.K3S_USER }}

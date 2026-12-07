@@ -6,7 +6,7 @@
 | 运营后台 | https://dashboard.trpg-chat.guyuemochen.tech/ |
 | 桌面端下载 | https://trpg-chat.guyuemochen.tech/download/ |
 
-部署仓的发布 PR 从 `dev` 合入 `main` 后，GitHub Actions 的 **Deploy production** 工作流调用 `deploy/local-release.sh production <PR编号>`。脚本核对 PR 的合并提交与当前 `main`，按固定版本构建五个镜像并推送 GHCR，检查维护公告，再等待 API、实时分片、通知和前端依次滚动就绪，最后检查公网入口。如需重试，在 Actions 重新运行该 PR 的部署；也可以在指定发布机运行相同命令，等 Actions 部署结束后再开始。
+部署仓的 `main` 更新时，GitHub Actions 的 **Deploy production** 工作流先确认该提交是同仓 `dev` 到 `main` 的发布 PR 合并提交，再调用 `deploy/local-release.sh production <PR编号>`。脚本核对 PR 的合并提交与当前 `main`，按固定版本构建五个镜像并推送 GHCR，检查维护公告，再等待 API、实时分片、通知和前端依次滚动就绪，最后检查公网入口。如需重试，在 Actions 重新运行该 PR 的部署；也可以在指定发布机运行相同命令，等 Actions 部署结束后再开始。
 
 两个域名解析到 k3s 的 `worker` 节点。该节点的宿主机 Nginx 终止 HTTPS，并以 ClusterIP 将请求转给集群中的聊天端及后台。前端 Nginx 将 `/api/` 转给 `backend`，将 SSE `/events` 转给独立的 `realtime`，并为仍在运行的旧客户端保留 `/ws`。SSE 禁用响应缓冲。`realtime` 默认运行两个副本，可在 `deploy/k3s/workloads.yaml` 单独调整其副本数。
 
