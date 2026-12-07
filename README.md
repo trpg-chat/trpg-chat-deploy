@@ -50,7 +50,11 @@ PUBLIC_URL=http://192.168.1.20:4173
 
 ## 桌面端
 
-Tauri 桌面端位于 `apps/desktop`，连接当前部署的聊天网页并使用同一套账户与消息。公开版本在启动时检查签名更新，用户确认后安装。聊天站点的 `/download/` 提供 Apple Silicon macOS、Windows x64 和 Linux x64 下载。[下载门户](https://trpg-chat.guyuemochen.tech/download/) · [开源桌面端](https://github.com/trpg-chat/trpg-chat-desktop-client)
+Tauri 桌面端位于 `apps/desktop`，连接当前部署的聊天网页并使用同一套账户与消息。公开版本在启动时检查签名更新，用户确认后安装。聊天站点的 `/download/` 提供 Apple Silicon macOS、Windows x64 和 Linux x64 下载。[下载门户](https://trpg-chat.guyuemochen.tech/download/) · [桌面端源码](https://github.com/trpg-chat/trpg-chat-desktop-client)
+
+## 许可证
+
+本仓库采用 [PolyForm Noncommercial License 1.0.0](LICENSE)。原版或改版的商业用途如超出公开许可范围，须另行取得书面授权。适用范围、历史版本与第三方授权见[许可证说明](LICENSE-SCOPE.md)。
 
 ## k3s 部署
 

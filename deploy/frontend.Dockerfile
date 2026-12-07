@@ -19,6 +19,8 @@ ENV TRPG_NOTIFICATIONS_HOST=backend
 ENV TRPG_PROXY_KEY=""
 COPY deploy/login-nginx.conf /etc/nginx/templates/login.conf.template
 COPY --from=build /app/dist /usr/share/nginx/html
+COPY --from=build /app/LICENSE* /usr/share/nginx/html/licenses/
+COPY LICENSE* /usr/share/nginx/html/licenses/deployment/
 
 FROM node:22-alpine AS portal
 ARG DESKTOP_DOWNLOAD_URL
