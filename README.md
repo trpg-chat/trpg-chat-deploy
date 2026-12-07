@@ -54,9 +54,9 @@ Tauri 桌面端位于 `apps/desktop`，连接当前部署的聊天网页并使�
 
 ## k3s 部署
 
-部署仓发布 PR 合入 `main` 后，在指定发布机执行 `bash deploy/local-release.sh production <PR编号>`，滚动部署到 k3s。聊天端使用 `trpg-chat.guyuemochen.tech`，运营后台使用 `dashboard.trpg-chat.guyuemochen.tech`。集群初始化、域名入口与发布机配置见 [k3s 部署说明](deploy/k3s/README.md)。
+部署仓的发布 PR 从 `dev` 合入 `main` 后，GitHub Actions 自动滚动部署到 k3s。聊天端使用 `trpg-chat.guyuemochen.tech`，运营后台使用 `dashboard.trpg-chat.guyuemochen.tech`。集群初始化和手动重跑方式见 [k3s 部署说明](deploy/k3s/README.md)。
 
-独立测试站使用各组件的 `dev` 版本，各服务均为单副本。[测试聊天端](https://test.trpg-chat.guyuemochen.tech/) · [测试运营后台](https://dashboard.test.trpg-chat.guyuemochen.tech/)
+聊天端有新提交推送到 `dev` 时，GitHub Actions 自动更新测试聊天端。需要更新整套测试服务时，按 [测试部署说明](deploy/k3s/README.md#单副本测试站) 使用各组件的 `dev` 构建。[测试聊天端](https://test.trpg-chat.guyuemochen.tech/) · [测试运营后台](https://dashboard.test.trpg-chat.guyuemochen.tech/)
 
 ## 开发
 

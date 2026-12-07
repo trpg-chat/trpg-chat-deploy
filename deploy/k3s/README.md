@@ -6,7 +6,7 @@
 | 运营后台 | https://dashboard.trpg-chat.guyuemochen.tech/ |
 | 桌面端下载 | https://trpg-chat.guyuemochen.tech/download/ |
 
-部署仓发布 PR 合入 `main` 后，在指定发布机运行 `bash deploy/local-release.sh production <PR编号>`。脚本核对 PR 的合并提交与当前 main，检查维护公告，按固定版本构建五个镜像并推送 GHCR。API、实时分片、通知和前端依次滚动就绪后，脚本检查公网入口。重复运行相同命令可重新部署当前版本。
+部署仓的发布 PR 从 `dev` 合入 `main` 后，GitHub Actions 的 **Deploy production** 工作流调用 `deploy/local-release.sh production <PR编号>`。脚本核对 PR 的合并提交与当前 `main`，按固定版本构建五个镜像并推送 GHCR，检查维护公告，再等待 API、实时分片、通知和前端依次滚动就绪，最后检查公网入口。如需重试，在 Actions 重新运行该 PR 的部署；也可以在指定发布机运行相同命令，等 Actions 部署结束后再开始。
 
 两个域名解析到 k3s 的 `worker` 节点。该节点的宿主机 Nginx 终止 HTTPS，并以 ClusterIP 将请求转给集群中的聊天端及后台。前端 Nginx 将 `/api/` 转给 `backend`，将 SSE `/events` 转给独立的 `realtime`，并为仍在运行的旧客户端保留 `/ws`。SSE 禁用响应缓冲。`realtime` 默认运行两个副本，可在 `deploy/k3s/workloads.yaml` 单独调整其副本数。
 
@@ -90,9 +90,9 @@ curl --fail --silent --show-error --get http://127.0.0.1:3100/loki/api/v1/query_
 
 发布后可打开未登录的 `/api/auth/me`，用响应头中的 ID 运行同一查询，确认能查到状态码为 401 的记录。流式发送有延迟，首次查询为空时可等待几秒重试。
 
-## 配置自有发布机
+## 配置正式站部署
 
-在同一台 Linux 或 macOS 主机、同一系统账号下发布生产版本，脚本通过 flock 串行化发布。安装 Bash、Git、GitHub CLI、Docker Buildx（支持 linux/amd64）、kubectl、jq、curl、OpenSSH 和 Python 3。为 git 配置私有仓读取权限，使用 gh 登录有权读取发布 PR 的账号，并用具有 write:packages 权限的账号执行 `docker login ghcr.io`。将下列配置作为环境变量提供给发布进程。SSH 私钥和 known_hosts 变量传入文件内容。
+GitHub 仓库的 `production` Environment 只允许 `main` 部署，在该 Environment 配置以下变量和 SSH Secret。`GHCR_READ_TOKEN` 可沿用仓库 Secret。SSH 私钥和 known_hosts 变量传入文件内容。
 
 | 类型 | 名称 | 值 |
 | --- | --- | --- |
@@ -105,6 +105,8 @@ curl --fail --silent --show-error --get http://127.0.0.1:3100/loki/api/v1/query_
 | Variable | `GHCR_READ_USER` | `GHCR_READ_TOKEN` 所属的 GitHub 用户名。 |
 | Variable | `DESKTOP_RELEASE_BASE_URL` | 可选。三平台 Release 的资产地址前缀，用于下一次网页镜像构建。默认使用 `trpg-chat/trpg-chat-desktop-client`。 |
 | Variable | `DESKTOP_DOWNLOAD_URL` | 可选。覆盖 macOS ZIP 下载地址。 |
+
+手动发布时，在指定 Linux 或 macOS 发布机安装 Bash、Git、GitHub CLI、Docker Buildx（支持 linux/amd64）、kubectl、jq、curl、OpenSSH 和 Python 3。脚本通过 flock 串行化同一台机器的发布。将上述配置作为环境变量提供给发布进程，使用 `gh` 登录能读取发布 PR 的账号，并用具有 `write:packages` 权限的账号执行 `docker login ghcr.io`。
 
 ## 发布桌面端
 
@@ -126,6 +128,8 @@ curl --fail --silent --show-error --get http://127.0.0.1:3100/loki/api/v1/query_
 聊天端为 [测试聊天站](https://test.trpg-chat.guyuemochen.tech/)，运营后台为 [测试后台](https://dashboard.test.trpg-chat.guyuemochen.tech/)。`trpg-chat-test` 命名空间中，聊天端、后台、API、PostgreSQL、Redis 和 Mailpit 各运行一个副本。实时服务按分片部署，各分片初始运行一个副本。测试账号、消息和登录会话存入测试专用的 2 GiB 本地 PVC。Redis 在线状态和 Mailpit 邮件会随 Pod 重建清空。可在有集群权限的机器上运行 `kubectl -n trpg-chat-test port-forward deployment/mailpit 8025:8025`，再打开本机 8025 端口检查密码重置邮件。
 
 首次部署时，在有集群管理权限的 Linux 主机运行 `bash deploy/k3s/bootstrap-test.sh`。脚本创建命名空间与专用数据库、Redis、管理员凭据，并复制只读 GHCR 拉取凭据。测试管理员邮箱为 `admin@trpg-test.invalid`，初始密码从该命名空间的 `trpg-chat-config` Secret 的 `ADMIN_PASSWORD` 键获取。
+
+聊天端的 **Deploy test chat** 工作流在推送 `dev` 后构建该次提交，并用镜像摘要滚动更新 `trpg-chat-test` 中的 `chat` Deployment。公网的 `/build-revision.txt` 可查到当前聊天端提交。首次配置或更换密钥时，生成专用 SSH 密钥，在 test 集群的 SSH 主机上以管理员身份运行 `bash deploy/k3s/install-test-chat-rollout.sh <公钥文件>`。它为受限 SSH 账号配置只可更新该 Deployment 的 Kubernetes 权限。在聊天仓 `test-chat` Environment 中只允许 `dev` 部署，配置 `K3S_HOST`、`K3S_PORT` 变量和 `K3S_SSH_KEY`、`K3S_KNOWN_HOSTS` Secret。测试命名空间的 `ghcr-pull` 还需能读取 `trpg-chat/trpg-chat-web-test` 镜像。
 
 在已配置 Git 和 GHCR 凭据的构建机执行 `bash deploy/local-release.sh test trpg-chat-test.yaml`。脚本从部署仓和五个服务的 dev 构建，记录组件提交并生成固定镜像摘要的清单。在能访问测试集群的机器运行：
 
