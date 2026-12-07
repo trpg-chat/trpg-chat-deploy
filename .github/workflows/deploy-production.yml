@@ -46,6 +46,4 @@ jobs:
           K3S_KNOWN_HOSTS: ${{ secrets.K3S_KNOWN_HOSTS }}
           GHCR_READ_USER: ${{ vars.GHCR_READ_USER }}
           GHCR_READ_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
-          DESKTOP_DOWNLOAD_URL: ${{ vars.DESKTOP_DOWNLOAD_URL }}
-          DESKTOP_RELEASE_BASE_URL: ${{ vars.DESKTOP_RELEASE_BASE_URL }}
         run: bash deploy/local-release.sh production "$RELEASE_PR"

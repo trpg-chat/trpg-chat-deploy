@@ -103,8 +103,6 @@ GitHub 仓库的 `production` Environment 只允许 `main` 部署，在该 Envir
 | Variable | `K3S_USER` | 已配置集群权限的 SSH 账号。 |
 | Variable | `K3S_PORT` | SSH 端口。默认 `22`。 |
 | Variable | `GHCR_READ_USER` | `GHCR_READ_TOKEN` 所属的 GitHub 用户名。 |
-| Variable | `DESKTOP_RELEASE_BASE_URL` | 可选。三平台 Release 的资产地址前缀，用于下一次网页镜像构建。默认使用 `trpg-chat/trpg-chat-desktop-client`。 |
-| Variable | `DESKTOP_DOWNLOAD_URL` | 可选。覆盖 macOS ZIP 下载地址。 |
 
 手动发布时，在指定 Linux 或 macOS 发布机安装 Bash、Git、GitHub CLI、Docker Buildx（支持 linux/amd64）、kubectl、jq、curl、OpenSSH 和 Python 3。脚本通过 flock 串行化同一台机器的发布。将上述配置作为环境变量提供给发布进程，使用 `gh` 登录能读取发布 PR 的账号，并用具有 `write:packages` 权限的账号执行 `docker login ghcr.io`。
 

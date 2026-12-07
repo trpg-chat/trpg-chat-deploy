@@ -47,3 +47,25 @@ install -m 0755 "$directory/test-chat-rollout.sh" /usr/local/bin/trpg-test-chat-
 install -m 0600 -o "$account" -g "$account" "$work/kubeconfig" "$home/.kube/config"
 printf 'restrict,command="/usr/local/bin/trpg-test-chat-rollout" %s %s\n' "$key_type" "$key_body" > "$work/authorized_keys"
 install -m 0600 -o "$account" -g "$account" "$work/authorized_keys" "$home/.ssh/authorized_keys"
+
+ssh_config=/etc/ssh/sshd_config.d/90-trpg-test-chat.conf
+cat > "$work/sshd.conf" << 'SSH'
+Match User trpg-test-deploy
+    PubkeyAuthentication yes
+    AuthenticationMethods publickey
+    PasswordAuthentication no
+    KbdInteractiveAuthentication no
+    PermitTTY no
+SSH
+if ! cmp -s "$work/sshd.conf" "$ssh_config"; then
+  if [[ -f "$ssh_config" ]]; then cp -p "$ssh_config" "$work/previous-sshd.conf"; fi
+  install -m 0644 "$work/sshd.conf" "$ssh_config"
+  if ! /usr/sbin/sshd -t || ! systemctl reload ssh.service; then
+    if [[ -f "$work/previous-sshd.conf" ]]; then
+      mv "$work/previous-sshd.conf" "$ssh_config"
+    else
+      rm -f -- "$ssh_config"
+    fi
+    exit 1
+  fi
+fi
